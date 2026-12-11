@@ -15,7 +15,7 @@ class Kratos_AI_Logger {
     }
 
     public static function maybe_install() {
-        if (get_option(self::OPT_DB_VER) === self::DB_VERSION) return;
+        if (kratos_flag_option(self::OPT_DB_VER) === self::DB_VERSION) return;
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $charset = $wpdb->get_charset_collate();
@@ -40,7 +40,7 @@ class Kratos_AI_Logger {
             KEY module_status (module, status)
         ) {$charset};";
         dbDelta($sql);
-        update_option(self::OPT_DB_VER, self::DB_VERSION, false);
+        update_option(self::OPT_DB_VER, self::DB_VERSION, true);
     }
 
     public static function log($row) {

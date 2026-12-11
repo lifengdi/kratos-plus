@@ -70,7 +70,7 @@ function kratos_friend_feed_install_table()
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta($sql);
 
-    update_option('kratos_friend_feed_db_version', KRATOS_FRIEND_FEED_DB_VERSION, false);
+    update_option('kratos_friend_feed_db_version', KRATOS_FRIEND_FEED_DB_VERSION, true);
 }
 
 /**
@@ -78,7 +78,7 @@ function kratos_friend_feed_install_table()
  */
 function kratos_friend_feed_maybe_install()
 {
-    if (get_option('kratos_friend_feed_db_version') !== KRATOS_FRIEND_FEED_DB_VERSION) {
+    if (kratos_flag_option('kratos_friend_feed_db_version') !== KRATOS_FRIEND_FEED_DB_VERSION) {
         kratos_friend_feed_install_table();
     }
 }

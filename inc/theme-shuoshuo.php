@@ -104,11 +104,11 @@ add_action('init', 'kratos_shuoshuo_register_cpt');
 function kratos_shuoshuo_maybe_flush_rewrites()
 {
     $version = '1';
-    if (get_option('kratos_shuoshuo_rewrite_flushed') === $version) {
+    if (kratos_flag_option('kratos_shuoshuo_rewrite_flushed') === $version) {
         return;
     }
     flush_rewrite_rules(false);
-    update_option('kratos_shuoshuo_rewrite_flushed', $version, false);
+    update_option('kratos_shuoshuo_rewrite_flushed', $version, true);
 }
 add_action('init', 'kratos_shuoshuo_maybe_flush_rewrites', 11);
 

@@ -13,17 +13,51 @@ defined('ABSPATH') || exit;
 $prefix = 'kratos_options';
 
 if (!function_exists('kratos_option')) {
+    /**
+     * 读取主题选项。
+     *
+     * get_option() 每次都会对 alloptions 里约 40KB 的序列化串重新 maybe_unserialize，
+     * 再跑一遍 option_kratos_options 上各模块补默认值的 filter；全主题 500+ 处调用，
+     * 每条评论就要调十来次。这里把过滤后的结果留在进程内。
+     *
+     * 只在 after_setup_theme 之后才缓存：各模块的 option_kratos_options filter 是在
+     * functions.php 逐个 require 时才挂上的，此前缓存会漏掉后挂的默认值。
+     * Customizer 预览会在请求中途改写选项，不缓存。
+     */
     function kratos_option($name, $default = false)
     {
-
-        $options = get_option('kratos_options');
-
+        $options = kratos_options_all();
         if (isset($options[$name])) {
             return $options[$name];
         }
-
         return $default;
     }
+
+    function kratos_options_all($reset = false)
+    {
+        static $cache = null;
+        if ($reset) {
+            $cache = null;
+            return null;
+        }
+        if ($cache !== null) {
+            return $cache;
+        }
+        $options = get_option('kratos_options');
+        if (did_action('after_setup_theme') && !is_customize_preview()) {
+            $cache = $options;
+        }
+        return $options;
+    }
+
+    $kratos_options_reset = function () {
+        kratos_options_all(true);
+    };
+    add_action('add_option_kratos_options', $kratos_options_reset);
+    add_action('update_option_kratos_options', $kratos_options_reset);
+    add_action('delete_option_kratos_options', $kratos_options_reset);
+    add_action('switch_blog', $kratos_options_reset);
+    unset($kratos_options_reset);
 }
 
 if (!function_exists('kratos_sidebar_off')) {
@@ -381,6 +415,19 @@ function kratos_options_bbs_button()
     <?php
 }
 add_action('admin_footer', 'kratos_options_bbs_button');
+
+/*
+ * 以下全是字段定义（560+ 字段、1500+ 次 __()、若干立即执行的 get_terms / 状态面板渲染），
+ * 前台读选项只走 get_option，用不到它们。只在后台（含 admin-ajax 保存）与能看到
+ * 前台工具条「主题设置」入口的管理员请求里构建。
+ * 不影响默认值落库：选项不存在时，series / reading-enhance / auto-link / lqip 的
+ * default_option_kratos_options filter 已让 get_option 返回非空数组，CSF 的 save_defaults
+ * 本来就会因此跳过（前后台都一样），默认值一直靠各调用处的 kratos_option($k, $default) 兜底。
+ * 本行之后不要再定义函数 —— 前台会被这里的 return 跳过。
+ */
+if (!is_admin() && !(is_user_logged_in() && current_user_can('manage_options'))) {
+    return;
+}
 
 CSF::createOptions($prefix, array(
     'menu_title' => __('主题设置', 'kratos'),

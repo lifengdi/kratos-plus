@@ -79,8 +79,7 @@ if (is_admin()) {
 // 主题配置
 require get_template_directory() . '/inc/codestar-framework/autoload.php';
 
-// 更新配置
-require get_template_directory() . '/inc/update-checker/autoload.php';
+// 更新配置（PUC）在 inc/theme-core.php 里按需 require（仅后台 / cron / WP-CLI）
 
 // 核心配置
 require get_template_directory() . '/inc/theme-core.php';

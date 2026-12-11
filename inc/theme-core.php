@@ -683,16 +683,6 @@ if (kratos_option('g_replace_gravatar_url_fieldset')['g_replace_gravatar_url'] ?
 //       github ：强制走 GitHub Release 附件
 //       gitee  ：强制走 Gitee Release 附件
 //   - Gitee Release 由 Gitee Go 流水线在 tag 推送后独立构建（与 GitHub Release 使用同一份 note）。
-$kratosPlusUpdater = PucFactory::buildUpdateChecker(
-    'https://github.com/lifengdi/kratos-plus/',
-    get_template_directory() . '/style.css',
-    'kratos-plus'
-);
-$kratosPlusUpdater->setBranch('main');
-if (method_exists($kratosPlusUpdater, 'getVcsApi')) {
-    $kratosPlusUpdater->getVcsApi()->enableReleaseAssets();
-}
-
 if (!function_exists('kratos_plus_should_use_gitee')) {
     function kratos_plus_should_use_gitee()
     {
@@ -710,11 +700,43 @@ if (!function_exists('kratos_plus_should_use_gitee')) {
     }
 }
 
+function kratos_plus_build_updater()
+{
+    require_once get_template_directory() . '/inc/update-checker/autoload.php';
+    $updater = PucFactory::buildUpdateChecker(
+        'https://github.com/lifengdi/kratos-plus/',
+        get_template_directory() . '/style.css',
+        'kratos-plus'
+    );
+    $updater->setBranch('main');
+    if (method_exists($updater, 'getVcsApi')) {
+        $updater->getVcsApi()->enableReleaseAssets();
+    }
+    $updater->addResultFilter('kratos_plus_update_result_filter');
+}
+
+// 只在后台 / cron / WP-CLI 构建：检查更新（wp_update_themes）与自动更新都只发生在这三处，
+// 前台构建它要加载约 15 个类并挂一串 site_transient 过滤器，纯属白付。
+// ponytail: 前台管理员工具栏的「更新」计数不含本主题（进后台即正常）；若要前台也计入，
+// 需把构建挪到 init 之后、按 is_admin_bar_showing() 判定（主题文件加载时还判断不了）。
+if (is_admin() || wp_doing_cron() || (defined('WP_CLI') && WP_CLI)) {
+    kratos_plus_build_updater();
+} elseif (defined('ALTERNATE_WP_CRON') && ALTERNATE_WP_CRON) {
+    // 这种模式下 cron 在普通前台请求的 wp_loaded@20 里 include wp-cron.php，主题加载时 DOING_CRON
+    // 还没定义。抢在它前面一档构建，且只在确有到期任务（即本请求会跑 cron）时才构建。
+    add_action('wp_loaded', function () {
+        if (function_exists('wp_get_ready_cron_jobs') && wp_get_ready_cron_jobs()) {
+            kratos_plus_build_updater();
+        }
+    }, 19);
+}
+
 // 改写 PUC 返回的 download_url 到 Gitee Release 附件：
 //   https://gitee.com/lifengdi/kratos-plus/releases/download/v<version>/kratos-plus-<version>.zip
 // 注意：PUC 启用 enableReleaseAssets() 后，GitHub 侧的 download_url 是 api.github.com 的 asset 接口，
 // 无法用 str_replace 直接改写，这里改为按版本号重建 Gitee URL。
-$kratosPlusUpdater->addResultFilter(function ($info) {
+function kratos_plus_update_result_filter($info)
+{
     if (!kratos_plus_should_use_gitee()) {
         return $info;
     }
@@ -727,7 +749,7 @@ $kratosPlusUpdater->addResultFilter(function ($info) {
         );
     }
     return $info;
-});
+}
 
 // Gitee 会对 User-Agent 为 "WordPress/x.x" 的请求返回 403，下载 zip 时改用浏览器 UA。
 add_filter('http_request_args', function ($args, $url) {
