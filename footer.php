@@ -29,7 +29,7 @@
             <div class="wechat">
                 <?php echo kratos_icon('i-wechat'); ?>
                 <div class="wechat-pic">
-                    <img src="<?php echo kratos_option('g_wechat_fieldset')['g_wechat_img']; ?>">
+                    <img loading="lazy" decoding="async" alt="<?php esc_attr_e('微信二维码', 'kratos'); ?>" src="<?php echo esc_url(kratos_option('g_wechat_fieldset')['g_wechat_img'] ?? ''); ?>">
                 </div>
             </div>
         <?php } ?>

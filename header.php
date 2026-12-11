@@ -21,6 +21,8 @@
     if (kratos_option('g_icon')) {
         echo '<link rel="shortcut icon" href="' . kratos_option("g_icon") . '">';
     }
+    // 供 kratos_perf_banner_head() 判断本页确有横幅（星际穿梭等自绘页面也调 wp_head，但没有横幅）
+    $GLOBALS['kratos_theme_header'] = true;
     wp_head();
     // 这行是 Kratos 原有写法：它无视分组，把 jQuery 强行打印在 </head> 之前，
     // 且是同步 <script>，会阻塞解析与首次绘制（gzip 后 31KB）——「标题已经变了、
@@ -236,7 +238,7 @@
         <?php if (kratos_option('top_img_switch', true)) { ?>
             <div class="banner">
                 <div class="overlay"></div>
-                <div class="content text-center" style="background-image: url(<?php echo kratos_option('top_img', ASSET_PATH . '/assets/img/background.jpg'); ?>);">
+                <div class="content text-center" style="background-image: url(<?php echo esc_url(kratos_banner_sources()['desktop']); ?>);">
                     <div class="introduce animate__animated animate__fadeInUp">
                         <?php
                         if (is_category() || is_tag()) {

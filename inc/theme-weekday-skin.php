@@ -123,12 +123,15 @@ function kratos_weekday_variant_files()
  */
 function kratos_weekday_css_map()
 {
+    // 带 ?ver= 让主题升级后动态注入的 <link> 不命中旧缓存。前端判断「服务端已入队」时
+    // 两边都去掉查询串再比，免得优化插件剥掉版本参数后匹配不上、同一皮肤加载两次。
+    $ver = '?ver=' . THEME_VERSION;
     $map = array();
     foreach (kratos_weekday_slugs() as $slug) {
-        $map[$slug] = ASSET_PATH . '/assets/css/skins/weekday-skins.css';
+        $map[$slug] = ASSET_PATH . '/assets/css/skins/weekday-skins.css' . $ver;
     }
     foreach (kratos_weekday_variant_files() as $slug => $file) {
-        $map[$slug] = ASSET_PATH . '/assets/css/skins/' . $file;
+        $map[$slug] = ASSET_PATH . '/assets/css/skins/' . $file . $ver;
     }
     return $map;
 }
@@ -226,7 +229,7 @@ function kratos_weekday_switcher_head_css()
         return;
     }
     echo "<script>(function(){try{var s=window.__kratosSkin;if(!s||!s.url)return;"
-        . "var ls=document.getElementsByTagName('link');for(var i=0;i<ls.length;i++){if(ls[i].rel==='stylesheet'&&ls[i].href&&ls[i].href.indexOf(s.url)!==-1)return;}"
+        . "var u=s.url.split('?')[0];var ls=document.getElementsByTagName('link');for(var i=0;i<ls.length;i++){if(ls[i].rel==='stylesheet'&&ls[i].href&&ls[i].href.split('?')[0].indexOf(u)!==-1)return;}"
         . "var l=document.createElement('link');l.rel='stylesheet';l.href=s.url;l.setAttribute('data-kratos-skin-dyn','');document.head.appendChild(l);"
         . "}catch(e){}})();</script>\n";
 }

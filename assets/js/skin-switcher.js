@@ -57,9 +57,11 @@
     /* 确保 url 对应的皮肤 CSS 已加载（服务端已入队则跳过；否则复用/新建一个动态 link） */
     function ensureCss(url) {
         if (!url) return;
+        // 去掉查询串再比：优化插件可能剥掉服务端入队链接的 ?ver=
+        var bare = url.split('?')[0];
         var links = document.getElementsByTagName('link');
         for (var j = 0; j < links.length; j++) {
-            if (links[j].rel === 'stylesheet' && links[j].href && links[j].href.indexOf(url) !== -1) return;
+            if (links[j].rel === 'stylesheet' && links[j].href && links[j].href.split('?')[0].indexOf(bare) !== -1) return;
         }
         var dyn = document.querySelector('link[data-kratos-skin-dyn]');
         if (dyn) { dyn.href = url; return; }

@@ -186,6 +186,10 @@
         function (
           e
         ) {
+          $(".smile img[data-src]").each(function () {
+            this.src = this.getAttribute("data-src");
+            this.removeAttribute("data-src");
+          });
           $(
             ".smile"
           ).toggleClass(

@@ -18,6 +18,26 @@ function kratos_perf_on($key, $default = true)
     return (bool) kratos_option($key, $default);
 }
 
+/**
+ * 读取一个「每个请求都要查」的小标志 option（库表版本号、一次性刷新标记等）。
+ *
+ * 不进 alloptions 的 option 每次 get_option 都是一条 SELECT。写入方传 autoload=true，
+ * 但已存在且值不变时 update_option() 不会改 autoload 字段（早期版本写的行是 off），
+ * 所以在第一次读到时顺手迁成 autoload，之后零查询。
+ */
+function kratos_flag_option($name)
+{
+    $all = wp_load_alloptions();
+    if (isset($all[$name])) {
+        return maybe_unserialize($all[$name]);
+    }
+    $value = get_option($name);
+    if ($value !== false && function_exists('wp_set_option_autoload')) {
+        wp_set_option_autoload($name, true);
+    }
+    return $value;
+}
+
 /** 是否在当前请求输出侧边栏。首页/页面的侧栏开关、移动端 UA 开关都会关掉它。 */
 function kratos_perf_show_sidebar()
 {
@@ -521,6 +541,94 @@ function kratos_perf_mark_img($html)
     }
     return $html;
 }
+
+/**
+ * 顶部横幅图地址：array('desktop' => url, 'mobile' => url|null)。
+ *
+ * 用户没换过图时（存的仍是主题自带 background.jpg，或空）改用同目录的 WebP：
+ * desktop 为原图转码（270K → 175K），mobile 为原图正中 1080×400 原分辨率裁切（98K）——
+ * 横幅 cover 居中、手机端高 290px，≤767px 宽时最多只露出中间 767/290×400 ≈ 1060px，
+ * 裁切不丢可见内容；若改成等比缩小，手机上会再被放大一倍而发糊。
+ * 用户自定义的图原样返回，mobile 为 null。
+ */
+function kratos_banner_sources()
+{
+    // 未保存过（null）或仍是自带默认图才换；用户显式清空（''）保持无图
+    $url = kratos_option('top_img', null);
+    if ($url === null || substr((string) $url, -strlen('/assets/img/background.jpg')) === '/assets/img/background.jpg') {
+        return array(
+            'desktop' => ASSET_PATH . '/assets/img/background.webp',
+            'mobile'  => ASSET_PATH . '/assets/img/background-m.webp',
+        );
+    }
+    return array('desktop' => (string) $url, 'mobile' => null);
+}
+
+/**
+ * 横幅预加载 + 手机端换图。
+ *
+ * 横幅是 header.php 内联 style 里的 background-image，浏览器要等渲染阻塞的 CSS 全部到齐、
+ * 算完样式才会发起请求，而它恰恰是首屏 LCP。preload 让它与 CSS 并行下载。
+ * 两条 preload 用 media 互斥，每个访客只下其中一张。
+ * 手机换图规则要压过内联 style，只能 !important；选择器必须带 .k-header ——
+ * 各模板的正文容器是 .k-main.banner 里的 .content，裸写 .banner .content 会把横幅铺到正文背后。
+ */
+function kratos_perf_banner_head()
+{
+    if (is_admin() || empty($GLOBALS['kratos_theme_header']) || !kratos_option('top_img_switch', true)) {
+        return;
+    }
+    $src = kratos_banner_sources();
+    if ($src['desktop'] === '') {
+        return;
+    }
+    $lcp = kratos_perf_on('g_perf_lcp', true);
+    if ($lcp) {
+        // 横幅才是首屏最大元素：占掉「首图」名额，免得列表第一张缩略图也拿 fetchpriority=high 跟它抢带宽。
+        // 核心 6.3+ 自己也会给首张大图加 high，要一并用它的开关关掉。
+        kratos_perf_img_seen();
+        if (function_exists('wp_high_priority_element_flag')) {
+            wp_high_priority_element_flag(false);
+        }
+    }
+    if ($src['mobile']) {
+        if ($lcp) {
+            echo '<link rel="preload" as="image" fetchpriority="high" media="(min-width: 768px)" href="' . esc_url($src['desktop']) . '">' . "\n";
+            echo '<link rel="preload" as="image" fetchpriority="high" media="(max-width: 767px)" href="' . esc_url($src['mobile']) . '">' . "\n";
+        }
+        echo '<style id="kratos-banner-m">@media (max-width: 767px){.k-header .banner .content{background-image:url("' . esc_url($src['mobile']) . '")!important}}</style>' . "\n";
+    } elseif ($lcp) {
+        echo '<link rel="preload" as="image" fetchpriority="high" href="' . esc_url($src['desktop']) . '">' . "\n";
+    }
+}
+// 优先级 2：紧跟 charset/viewport 之后、早于样式表输出，让预加载尽早被解析器看到
+add_action('wp_head', 'kratos_perf_banner_head', 2);
+
+/**
+ * 前台重建 autoload 缓存前的短锁：持久对象缓存下并发请求同时 update_option 会互相覆盖 alloptions 缓存
+ * （核心已知问题），可能冲掉同一时刻别处的 option 改动。没有持久缓存时不存在这个竞争，wp_cache_add
+ * 也只在本请求内有效，直接放行。拿不到锁的请求用旧值或只算不写。
+ */
+function kratos_rebuild_lock($name)
+{
+    return !wp_using_ext_object_cache() || wp_cache_add($name, 1, 'kratos_lock', 30);
+}
+
+function kratos_rebuild_unlock($name)
+{
+    if (wp_using_ext_object_cache()) {
+        wp_cache_delete($name, 'kratos_lock');
+    }
+}
+
+/** 这几个缓存是 autoload，每个请求都会载入；换掉主题后不再有人读，顺手删掉（切回来会自动重建）。 */
+function kratos_perf_drop_autoload_caches()
+{
+    foreach (array('kratos_cmdk_pages_v3', 'kratos_smilies_groups', 'kratos_about_stats') as $name) {
+        delete_option($name);
+    }
+}
+add_action('switch_theme', 'kratos_perf_drop_autoload_caches');
 
 /* ============================================================
  *  B2 次级查询瘦身
