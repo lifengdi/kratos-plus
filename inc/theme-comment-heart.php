@@ -339,9 +339,16 @@ function kratos_heart_flush_stats_cache()
 {
     delete_transient('kratos_heart_stats');
 }
-add_action('added_comment_meta',   'kratos_heart_flush_stats_cache');
-add_action('updated_comment_meta', 'kratos_heart_flush_stats_cache');
-add_action('deleted_comment_meta', 'kratos_heart_flush_stats_cache');
+/** 统计只依赖走心标记，其它评论 meta（如 _kratos_ci 归属地缓存）变化不必清。 */
+function kratos_heart_flush_on_meta($meta_id, $comment_id, $meta_key)
+{
+    if ($meta_key === KRATOS_HEART_META_KEY) {
+        kratos_heart_flush_stats_cache();
+    }
+}
+add_action('added_comment_meta',   'kratos_heart_flush_on_meta', 10, 3);
+add_action('updated_comment_meta', 'kratos_heart_flush_on_meta', 10, 3);
+add_action('deleted_comment_meta', 'kratos_heart_flush_on_meta', 10, 3);
 add_action('wp_set_comment_status', 'kratos_heart_flush_stats_cache');
 add_action('deleted_comment',       'kratos_heart_flush_stats_cache');
 add_action('trashed_comment',       'kratos_heart_flush_stats_cache');

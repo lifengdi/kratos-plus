@@ -75,13 +75,19 @@ function kratos_cmdk_page_visible($post_id)
  * 两部分都受每页的「在命令面板中展示」开关约束（默认展示）。
  *
  * 结果缓存 1 小时；页面保存（含改这个开关）时失效。
+ * 每个前台页面都要读它，故存 autoload option 并自带时间戳，而不是带过期的 transient
+ * （后者不进 alloptions，命中也要一条 SELECT）。
  */
 function kratos_cmdk_pages()
 {
-    $key = 'kratos_cmdk_pages_v2';
-    $cached = get_transient($key);
-    if (is_array($cached)) {
-        return $cached;
+    $key = 'kratos_cmdk_pages_v3';
+    $cached = get_option($key);
+    if (is_array($cached) && isset($cached['t'], $cached['pages']) && time() - (int) $cached['t'] < HOUR_IN_SECONDS) {
+        return $cached['pages'];
+    }
+    $locked = kratos_rebuild_lock($key);
+    if (!$locked && is_array($cached) && isset($cached['pages'])) {
+        return $cached['pages'];
     }
 
     $out  = array();
@@ -141,7 +147,10 @@ function kratos_cmdk_pages()
         }
     }
 
-    set_transient($key, $out, HOUR_IN_SECONDS);
+    if ($locked) {
+        update_option($key, array('t' => time(), 'pages' => $out), true);
+        kratos_rebuild_unlock($key);
+    }
     return $out;
 }
 
@@ -151,7 +160,7 @@ function kratos_cmdk_flush_pages_cache($post_id = 0)
     if ($post_id && get_post_type($post_id) !== 'page') {
         return;
     }
-    delete_transient('kratos_cmdk_pages_v2');
+    delete_option('kratos_cmdk_pages_v3');
 }
 add_action('save_post', 'kratos_cmdk_flush_pages_cache');
 add_action('deleted_post', 'kratos_cmdk_flush_pages_cache');
@@ -182,7 +191,8 @@ function kratos_cmdk_rest_search($request)
     }
 
     $q = trim((string) $request->get_param('q'));
-    if (mb_strlen($q) < 1) {
+    // 单个英文字母/数字几乎命中全部文章、结果也没有意义；中文单字仍然允许
+    if (mb_strlen($q) < 1 || (mb_strlen($q) < 2 && preg_match('/^[\x00-\x7F]$/', $q))) {
         return new WP_REST_Response(array('items' => array()), 200);
     }
 
@@ -190,6 +200,8 @@ function kratos_cmdk_rest_search($request)
 
     $query = new WP_Query(kratos_lean_query_args(array(
         's'                      => $q,
+        // 面板按标题跳转，不搜正文：默认的 post_content LIKE '%q%' 是全表扫正文（WP 6.2+ 生效）
+        'search_columns'         => array('post_title', 'post_excerpt'),
         'post_type'              => array('post', 'page'),
         'post_status'            => 'publish',
         'posts_per_page'         => $limit,

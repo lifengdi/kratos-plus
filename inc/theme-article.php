@@ -69,18 +69,48 @@ function love()
 add_action('wp_ajax_nopriv_love', 'love');
 add_action('wp_ajax_love', 'love');
 
-// 文章阅读次数统计
+/**
+ * 文章阅读次数统计。
+ *
+ * 不走 update_post_meta()：一是「读 + 1 再写回」在并发下会丢计数；二是它会触发
+ * updated_post_meta → wp_cache_set_posts_last_changed()，每次浏览都让全站 WP_Query
+ * 查询缓存失效（装了持久对象缓存时尤其亏）。这里用一条原子 UPDATE 自增。
+ * 非持久缓存只活在本请求内，就地 +1 即可，模板读 views 不必重查；持久缓存是多请求
+ * 共享的，就地 +1 在并发下会互相覆盖、永久落后于库，只能删掉让下次从库里重读。
+ */
 function set_post_views()
 {
-    if (is_singular()) {
-        global $post;
-        $post_ID = $post->ID;
-        if ($post_ID) {
-            $post_views = (int) get_post_meta($post_ID, 'views', true);
-            if (!update_post_meta($post_ID, 'views', ($post_views + 1))) {
-                add_post_meta($post_ID, 'views', 1, true);
-            }
+    if (!is_singular()) {
+        return;
+    }
+    global $post, $wpdb;
+    $post_ID = $post ? (int) $post->ID : 0;
+    if (!$post_ID) {
+        return;
+    }
+    $rows = $wpdb->query($wpdb->prepare(
+        "UPDATE {$wpdb->postmeta} SET meta_value = meta_value + 1 WHERE post_id = %d AND meta_key = 'views'",
+        $post_ID
+    ));
+    if (!$rows) {
+        add_post_meta($post_ID, 'views', 1, true);
+        return;
+    }
+    if (!wp_using_ext_object_cache()) {
+        $meta = wp_cache_get($post_ID, 'post_meta');
+        if (is_array($meta) && isset($meta['views'][0])) {
+            $meta['views'][0] = (string) ((int) $meta['views'][0] + 1);
+            wp_cache_set($post_ID, $meta, 'post_meta');
         }
+        return;
+    }
+    // 外置对象缓存下并发 +1 会互相覆盖，只能删掉让下次回库读（原先 update_post_meta 同样会删）。
+    // 直接 UPDATE 不触发 updated_post_meta，posts 的 last_changed 不变，按热度排序的查询缓存就不刷新；
+    // 每次浏览都 bump 又会把全站文章查询缓存打穿，所以 10 分钟内只 bump 一次（wp_cache_add 原子占位）。
+    // ponytail: 热度排序最多滞后 10 分钟。
+    wp_cache_delete($post_ID, 'post_meta');
+    if (wp_cache_add('views_lc_throttle', 1, 'kratos', 10 * MINUTE_IN_SECONDS)) {
+        wp_cache_set_posts_last_changed();
     }
 }
 add_action('wp_head', 'set_post_views');
@@ -173,6 +203,38 @@ function post_thumbnail()
         }
     }
 }
+
+/**
+ * 列表页缩略图附件的批量预热。
+ *
+ * post_thumbnail() 直接调 wp_get_attachment_image()，绕过了 get_the_post_thumbnail()
+ * 内部的 update_post_thumbnail_cache()，于是每篇的附件 post + meta 各单查一次。
+ * 这里在主循环开始前把特色图与正文首图（_kratos_first_img_id，随文章 meta 已加载）
+ * 的附件一次性预热。
+ */
+function kratos_prime_list_thumbnails($query)
+{
+    if (is_admin() || !$query->is_main_query() || $query->is_singular() || empty($query->posts)) {
+        return;
+    }
+    $ids = array();
+    foreach ($query->posts as $p) {
+        if (!$p instanceof WP_Post) {
+            continue;
+        }
+        $id = (int) get_post_meta($p->ID, '_thumbnail_id', true);
+        if (!$id) {
+            $id = (int) get_post_meta($p->ID, '_kratos_first_img_id', true);
+        }
+        if ($id > 0) {
+            $ids[] = $id;
+        }
+    }
+    if ($ids) {
+        _prime_post_caches(array_unique($ids), false, true);
+    }
+}
+add_action('loop_start', 'kratos_prime_list_thumbnails');
 
 // 文章列表分页
 function pagelist($range = 5)
@@ -423,10 +485,16 @@ function disable_emojis_tinymce($plugins)
  * 约定：每个一级子目录 = 一个表情包；目录里的图片文件名（去扩展名）= shortcode 名。
  * `default/` 组的 shortcode 不带前缀（如 :1:），其他组带组前缀（如 :pepe/happy:）。
  *
- * @return array<string, array{label: string, smilies: array<int, array{shortcode: string, file: string, alt: string}>}>
+ * 结果存成 autoload option 而不是 transient：smilies_reset() 在文件作用域调用，每个请求
+ * 都要用；带过期的 transient 不进 alloptions，每次都是一条 SELECT。键里带目录 mtime，
+ * 增删表情文件后自动重建；值约 10KB，随 alloptions 一次加载。
  */
 function kratos_get_smilies_groups()
 {
+    static $memo = null;
+    if ($memo !== null) {
+        return apply_filters('kratos_smilies_groups', $memo);
+    }
     $base_dir = get_template_directory() . '/assets/img/smilies';
     if (!is_dir($base_dir)) {
         return array();
@@ -449,10 +517,11 @@ function kratos_get_smilies_groups()
         $group_paths[$item] = $path;
     }
 
-    $cache_key = 'kratos_smilies_groups_' . md5(implode('|', $mtimes));
-    $cached = get_transient($cache_key);
-    if (is_array($cached)) {
-        return apply_filters('kratos_smilies_groups', $cached);
+    $cache_key = md5(implode('|', $mtimes));
+    $cached = get_option('kratos_smilies_groups');
+    if (is_array($cached) && ($cached['key'] ?? '') === $cache_key && is_array($cached['groups'] ?? null)) {
+        $memo = $cached['groups'];
+        return apply_filters('kratos_smilies_groups', $memo);
     }
 
     $allowed_ext = array('png', 'gif', 'jpg', 'jpeg', 'webp');
@@ -503,7 +572,8 @@ function kratos_get_smilies_groups()
         return strcasecmp($a, $b);
     });
 
-    set_transient($cache_key, $groups, HOUR_IN_SECONDS);
+    update_option('kratos_smilies_groups', array('key' => $cache_key, 'groups' => $groups), true);
+    $memo = $groups;
 
     return apply_filters('kratos_smilies_groups', $groups);
 }

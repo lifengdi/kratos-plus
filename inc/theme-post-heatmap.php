@@ -80,8 +80,12 @@ function kratos_heatmap_shortcode($atts)
     ), $atts, 'post_heatmap');
 
     $post_type     = sanitize_key($atts['post_type']);
+    // 与 AJAX 接口同一套校验，否则首屏能渲染、切年份却被接口拒掉
+    if (!post_type_exists($post_type) || !is_post_type_viewable($post_type)) {
+        $post_type = 'post';
+    }
     $selected_year = $atts['year'] ? absint($atts['year']) : null;
-    $time_range    = max(1, absint($atts['time_range']));
+    $time_range    = min(3660, max(1, absint($atts['time_range']))); // 与 AJAX 接口的上限一致
     $width         = esc_attr($atts['width']);
     $title         = sanitize_text_field($atts['title']);
     $heatmap_id    = 'kph-' . uniqid();
@@ -272,9 +276,17 @@ function kratos_heatmap_get_data($post_type = 'post', $year = null, $time_range 
  */
 function kratos_heatmap_ajax()
 {
-    $year       = isset($_GET['year']) && $_GET['year'] ? absint($_GET['year']) : null;
-    $post_type  = isset($_GET['post_type']) ? sanitize_key($_GET['post_type']) : 'post';
-    $time_range = isset($_GET['time_range']) ? max(1, absint($_GET['time_range'])) : 365;
+    // 匿名可调的接口：post_type 只认可公开浏览的类型（否则等于把私有类型的发布日期分布
+    // 暴露出去），年份与天数限在合理区间，免得被当成随意构造聚合查询的入口。
+    $post_type = isset($_GET['post_type']) ? sanitize_key($_GET['post_type']) : 'post';
+    if (!post_type_exists($post_type) || !is_post_type_viewable($post_type)) {
+        wp_send_json_error(null, 400);
+    }
+    $year = isset($_GET['year']) && $_GET['year'] ? absint($_GET['year']) : null;
+    if ($year !== null && ($year < 1970 || $year > (int) current_time('Y'))) {
+        $year = null;
+    }
+    $time_range = isset($_GET['time_range']) ? min(3660, max(1, absint($_GET['time_range']))) : 365;
     $heatmap_data = kratos_heatmap_get_data($post_type, $year, $time_range);
     wp_send_json(array(
         'data'       => $heatmap_data['raw_data'],

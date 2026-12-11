@@ -275,18 +275,28 @@ function kratos_render_comment_group($post_id, $top_comments, $wrap_class, $titl
 /* ============================================================
  * 置顶评论区 —— 顶部独立展示
  * ============================================================ */
+/** 本篇的置顶评论（顶层、已审核）。置顶区与热门区（用来排除置顶）共用，同一请求只查一次。 */
+function kratos_get_sticky_comments($post_id)
+{
+    static $memo = array();
+    if (!isset($memo[$post_id])) {
+        $memo[$post_id] = get_comments(array(
+            'post_id'    => $post_id,
+            'status'     => 'approve',
+            'type'       => 'comment',
+            'parent'     => 0,
+            'meta_key'   => 'kratos_sticky',
+            'meta_value' => 1,
+            'orderby'    => 'comment_date_gmt',
+            'order'      => 'DESC',
+        ));
+    }
+    return $memo[$post_id];
+}
+
 function kratos_render_sticky_comments($post_id)
 {
-    $comments = get_comments(array(
-        'post_id'    => $post_id,
-        'status'     => 'approve',
-        'type'       => 'comment',
-        'parent'     => 0,
-        'meta_key'   => 'kratos_sticky',
-        'meta_value' => 1,
-        'orderby'    => 'comment_date_gmt',
-        'order'      => 'DESC',
-    ));
+    $comments = kratos_get_sticky_comments($post_id);
     return kratos_render_comment_group($post_id, $comments, 'sticky-comments', __('置顶评论', 'kratos'), 'fas fa-thumbtack');
 }
 
@@ -301,15 +311,7 @@ function kratos_render_hot_comments($post_id)
     $limit     = max(1, intval(kratos_option('g_comment_hot_limit', 3)));
 
     // 先取置顶评论 ID，从热门评论中排除
-    $sticky_ids = get_comments(array(
-        'post_id'    => $post_id,
-        'status'     => 'approve',
-        'type'       => 'comment',
-        'parent'     => 0,
-        'meta_key'   => 'kratos_sticky',
-        'meta_value' => 1,
-        'fields'     => 'ids',
-    ));
+    $sticky_ids = wp_list_pluck(kratos_get_sticky_comments($post_id), 'comment_ID');
 
     $args = array(
         'post_id'    => $post_id,

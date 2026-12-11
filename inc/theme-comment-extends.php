@@ -630,6 +630,58 @@ function wpcdi_get_comment_info($comment_ip, $user_agent) {
 }
 
 /**
+ * wpcdi_get_comment_info() 的 comment meta 缓存版。
+ *
+ * UA 解析是十几个正则、归属地是 ip2region 的多次磁盘 seek，不值得每条评论每次渲染都重算。
+ * 结果按「IP + UA」指纹存进 comment meta：评论列表的 meta 由 comments_template 批量预热，
+ * 读取零额外查询；IP/UA 被改过时指纹不符，自动重算。
+ *
+ * 旧评论第一次渲染时补写，写入经 kratos_perf_defer() 挪到响应发出之后，不拖访客的 TTFB；
+ * 每个请求最多补 50 条，老文章评论多时分几次访问补完，免得爬虫扫老文章时集中写库。
+ * 归属地没查到（库未下载、查询失败）的结果不写，等库就绪后自然补上正确值。
+ * 改了 UA 解析 / 归属地格式化规则时把 $ver 加 1，老评论下次渲染即按新规则重算。
+ * ponytail: ip2region 库升级不会触发重算，已写入的评论仍显示当时的归属地；需要时删 _kratos_ci，
+ * 或同样把 $ver 加 1。
+ */
+function kratos_comment_info_cached($comment, $comment_ip, $user_agent)
+{
+    static $pending = array();
+    $id  = isset($comment->comment_ID) ? (int) $comment->comment_ID : 0;
+    $ver = 1;
+    $key = md5($ver . '|' . $comment_ip . '|' . $user_agent);
+    if ($id > 0) {
+        $cached = get_comment_meta($id, '_kratos_ci', true);
+        if (is_array($cached) && ($cached['k'] ?? '') === $key && isset($cached['info'])) {
+            return $cached['info'];
+        }
+    }
+    $info = wpcdi_get_comment_info($comment_ip, $user_agent);
+    $located = function_exists('kratos_ip2region_lookup')
+        && !in_array($info['location'], array('未知位置', '定位失败'), true);
+    if ($id > 0 && $located && !isset($pending[$id]) && count($pending) < 50) {
+        $pending[$id] = true;
+        kratos_perf_defer('kratos_comment_info_store', array($id, array('k' => $key, 'info' => $info)));
+    }
+    return $info;
+}
+
+/**
+ * 写 _kratos_ci 时暂时摘掉核心的 wp_cache_set_comments_last_changed：这个 meta 不参与任何评论查询，
+ * 不摘的话爬虫扫一篇老文章就会把全站评论查询缓存作废几十次（外置对象缓存下命中率明显下降）。
+ */
+function kratos_comment_info_store($comment_id, $value)
+{
+    $hooks = array('added_comment_meta', 'updated_comment_meta');
+    foreach ($hooks as $h) {
+        remove_action($h, 'wp_cache_set_comments_last_changed');
+    }
+    update_comment_meta($comment_id, '_kratos_ci', $value);
+    foreach ($hooks as $h) {
+        add_action($h, 'wp_cache_set_comments_last_changed');
+    }
+}
+
+/**
  * 核心修改：在评论内容后追加带精美SVG图标的设备/地理信息
  * @param string $comment_text 原始评论内容
  * @param WP_Comment $comment 评论对象
@@ -659,7 +711,7 @@ function wpcdi_add_info_after_comment_content($comment_text, $comment) {
     $comment_ip = sanitize_text_field($comment->comment_author_IP);
     $user_agent = sanitize_text_field($comment->comment_agent);
 
-    $info = wpcdi_get_comment_info($comment_ip, $user_agent);
+    $info = kratos_comment_info_cached($comment, $comment_ip, $user_agent);
 
     $location_icon = wpcdi_get_flag_icon($info['country_zh']);
 

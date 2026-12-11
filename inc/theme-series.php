@@ -638,8 +638,13 @@ add_action('admin_init', function () {
  */
 function kratos_series_context($post_id = null)
 {
+    // 系列盒子 / 开头文字 / 结尾文字 / 上下篇导航各调一次，按文章记忆，
+    // 避免同一请求把整个系列（posts_per_page=-1）构造 4 遍 WP_Query。
+    static $memo = array();
     $post_id = $post_id ? (int) $post_id : (int) get_the_ID();
     if (!$post_id) return null;
+    if (array_key_exists($post_id, $memo)) return $memo[$post_id];
+    $memo[$post_id] = null;
     $term = kratos_series_get_current_term($post_id);
     if (!$term) return null;
     $posts = kratos_series_get_posts($term->term_id);
@@ -649,7 +654,7 @@ function kratos_series_context($post_id = null)
         if ((int)$p->ID === (int)$post_id) { $index = $i + 1; break; }
     }
     if ($index === 0) return null;
-    return array(
+    return $memo[$post_id] = array(
         'term'  => $term,
         'posts' => $posts,
         'index' => $index,

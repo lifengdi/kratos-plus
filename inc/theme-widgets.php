@@ -289,13 +289,61 @@ class widget_ad extends WP_Widget
 }
 
 /**
+ * 作废「关于我」站点计数缓存。一次保存会连带触发多个钩子（每个 term 计数各一次），
+ * 已删过就不再重复删；但同一请求里若计数又被重建（$rebuilt），下一次变动仍要删。
+ */
+function kratos_about_stats_flush($rebuilt = false)
+{
+    static $flushed = false;
+    if ($rebuilt === true) {
+        $flushed = false;
+        return;
+    }
+    if ($flushed) {
+        return;
+    }
+    $flushed = true;
+    delete_option('kratos_about_stats');
+}
+
+// 文章：只关心 post 类型进出「已发布」
+add_action('transition_post_status', function ($new, $old, $post) {
+    if ($post->post_type === 'post' && $new !== $old && ($new === 'publish' || $old === 'publish')) {
+        kratos_about_stats_flush();
+    }
+}, 10, 3);
+// 分类 / 标签：hide_empty 计数依赖 term count，计数更新与删除时作废
+add_action('edited_term_taxonomy', function ($tt_id, $taxonomy) {
+    if (in_array($taxonomy, array('category', 'post_tag'), true)) {
+        kratos_about_stats_flush();
+    }
+}, 10, 2);
+add_action('delete_term', function ($term, $tt_id, $taxonomy) {
+    if (in_array($taxonomy, array('category', 'post_tag'), true)) {
+        kratos_about_stats_flush();
+    }
+}, 10, 3);
+// 评论：新增已审核评论、审核状态变化、删除
+add_action('wp_insert_comment', function ($id, $comment) {
+    if ((string) $comment->comment_approved === '1') {
+        kratos_about_stats_flush();
+    }
+}, 10, 2);
+add_action('transition_comment_status', function () {
+    kratos_about_stats_flush();
+});
+add_action('deleted_comment', function () {
+    kratos_about_stats_flush();
+});
+
+/**
  * 个人简介小工具（增强版）
  *
  * 增强点：
  * 1. 配置化：用户来源（WP 用户 / 自定义）、昵称/签名/头像 URL、标题、头像形状、点击行为、背景类型（图片/纯色/渐变/无）+ 遮罩浓度
  * 2. 社交入口：可增删的社交链接列表；图标复用主题 kicon 字体，或允许 Font Awesome class（参考 theme-featured-title.php 的按需入队）
  *    微信/QQ 支持二维码弹层
- * 3. 站点统计：文章 / 分类 / 标签 / 评论 计数，可分项开关，wp_cache 缓存 10 分钟
+ * 3. 站点统计：文章 / 分类 / 标签 / 评论 计数，可分项开关，缓存见 get_site_stats()
  * 4. 简介 Markdown：复用 PUC 内置的 Parsedown（inc/update-checker/vendor/Parsedown.php）
  * 5. CTA：最多两个自定义按钮
  * 6. 视觉：认证徽章 / 在线状态点 / 展开更多折叠 / 深色模式变量
@@ -359,11 +407,23 @@ class widget_about extends WP_Widget
         return (string) $n;
     }
 
-    /** 站点计数（缓存 10 分钟） */
+    /**
+     * 站点计数（文章 / 分类 / 标签 / 评论）。
+     *
+     * 存 autoload option 而不是 wp_cache_*：后者在没有持久对象缓存时只活在本次请求内，
+     * 每页照样 4 条 COUNT。option 随 alloptions 加载，命中零查询；由 kratos_about_stats_flush()
+     * 在文章发布状态、分类/标签计数、评论状态变化时作废；1 天 TTL 兜底漏掉的变动。
+     */
     private function get_site_stats()
     {
-        $cache = wp_cache_get('kratos_about_stats', 'widget_about');
-        if ($cache !== false) return $cache;
+        $cache = get_option('kratos_about_stats');
+        if (is_array($cache) && isset($cache['t'], $cache['stats']) && time() - (int) $cache['t'] < DAY_IN_SECONDS) {
+            return $cache['stats'];
+        }
+        $locked = kratos_rebuild_lock('kratos_about_stats');
+        if (!$locked && is_array($cache) && isset($cache['stats'])) {
+            return $cache['stats'];
+        }
         $posts = wp_count_posts();
         $stats = array(
             'posts'    => isset($posts->publish) ? (int) $posts->publish : 0,
@@ -371,7 +431,11 @@ class widget_about extends WP_Widget
             'tags'     => (int) wp_count_terms(array('taxonomy' => 'post_tag', 'hide_empty' => true)),
             'comments' => (int) get_comments(array('count' => true, 'status' => 'approve')),
         );
-        wp_cache_set('kratos_about_stats', $stats, 'widget_about', 600);
+        if ($locked) {
+            update_option('kratos_about_stats', array('t' => time(), 'stats' => $stats), true);
+            kratos_about_stats_flush(true);
+            kratos_rebuild_unlock('kratos_about_stats');
+        }
         return $stats;
     }
 
@@ -392,7 +456,7 @@ class widget_about extends WP_Widget
         }
 
         // 背景图（固定使用图片模式）
-        $bg_url = $i['background'] !== '' ? $i['background'] : ASSET_PATH . '/assets/img/about-background.png';
+        $bg_url = $i['background'] !== '' ? $i['background'] : ASSET_PATH . '/assets/img/about-background.webp';
         $bg_style = "background:url('" . esc_url($bg_url) . "') no-repeat center center;background-size:cover;";
 
         // 头像点击（沿用主题选项 g_login 决定是否可点跳登录）
@@ -570,7 +634,7 @@ HTML;
             $out["cta{$k}_style"] = in_array($new_instance["cta{$k}_style"] ?? 'primary', array('primary','ghost'), true) ? $new_instance["cta{$k}_style"] : 'primary';
         }
 
-        wp_cache_delete('kratos_about_stats', 'widget_about');
+        kratos_about_stats_flush();
         return $out;
     }
 
@@ -849,7 +913,9 @@ class widget_posts extends WP_Widget
         </div>
         <div class="tab-content" id="nav-tabContent">
             <div class="tab-pane fade <?php echo $active = ($order == 'new') ? 'show active' : null; ?>" id="nav-new" role="tabpanel" aria-labelledby="nav-new-tab">
-                <?php $myposts = get_posts('numberposts=' . $number . ' & offset=0');
+                <?php
+                // 两个列表只输出标题与链接，不读 meta / 分类，省掉各自的批量预热
+                $myposts = get_posts(kratos_lean_query_args(array('numberposts' => $number), array('no_terms' => true, 'no_meta' => true)));
                 foreach ($myposts as $post) : ?>
                     <a class="bookmark-item" rel="bookmark" title="<?php echo esc_attr(strip_tags($post->post_title)); ?>" href="<?php echo get_permalink($post->ID); ?>"><i class="kicon i-book"></i><?php echo esc_attr(strip_tags($post->post_title)); ?></a>
                 <?php endforeach; ?>
@@ -860,7 +926,7 @@ class widget_posts extends WP_Widget
                 } ?>
             </div>
             <div class="tab-pane fade <?php echo $active = ($order == 'random') ? 'show active' : null; ?>" id="nav-random" role="tabpanel" aria-labelledby="nav-random-tab">
-                <?php $myposts = get_posts('numberposts=' . $number . ' & offset=0 & orderby=rand');
+                <?php $myposts = get_posts(kratos_lean_query_args(array('numberposts' => $number, 'orderby' => 'rand'), array('no_terms' => true, 'no_meta' => true)));
                 foreach ($myposts as $post) : ?>
                     <a class="bookmark-item" rel="bookmark" title="<?php echo esc_attr(strip_tags($post->post_title)); ?>" href="<?php echo get_permalink($post->ID); ?>"><i class="kicon i-book"></i><?php echo esc_attr(strip_tags($post->post_title)); ?></a>
                 <?php endforeach; ?>
