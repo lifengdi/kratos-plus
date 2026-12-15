@@ -4,7 +4,7 @@
  * Template Name: 博友动态
  *
  * 按走心评论页面的布局展示友链中有 RSS 订阅地址的博客的更新内容。
- * 数据由 [friend_feed] 短码（inc/theme-friend-feed.php）组织：
+ * 数据由 [friend_feed] 短码（配套插件 modules/friend-feed.php）组织：
  *   - 顶部 4 张统计卡：文章总数 / 订阅站点数 / 本月文章 / 最近更新
  *   - 下方文章卡片列表 + 分页
  *
@@ -24,7 +24,7 @@ $kratos_cols = kratos_layout_cols(); ?>
                     update_post_caches($posts); ?>
                     <div class="content" id="lightgallery">
                         <?php the_content(); ?>
-                        <?php echo do_shortcode('[friend_feed]'); ?>
+                        <?php echo kratos_companion_shortcode('[friend_feed]'); ?>
                     </div>
                 <?php endif; ?>
                 <?php comments_template(); ?>

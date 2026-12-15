@@ -3,7 +3,7 @@
 /**
  * 今日在历史上的这一天（On This Day）
  *
- * - 短码 [on_this_day]：卡片形态列表，展示历史年份中同月同日发布的文章 / 说说
+ * - kratos_otd_render()：卡片形态列表，展示历史年份中同月同日发布的文章 / 说说（首页顶部 / 文章底部调用）
  * - 小工具 widget_on_this_day：侧栏紧凑版
  * - 首页 / 文章底部自动嵌入（可在主题选项里控制）
  *
@@ -129,10 +129,8 @@ function kratos_otd_query($post_types = array('post'), $limit = 20)
     return $items;
 }
 
-/**
- * 短码 [on_this_day]
- */
-function kratos_otd_shortcode($atts)
+// 卡片列表：首页顶部、文章底部直接调用，参数同原短码（variant / types / limit 等）
+function kratos_otd_render($atts = array())
 {
     if (!kratos_option('otd_enable', true)) {
         return '';
@@ -248,7 +246,6 @@ function kratos_otd_shortcode($atts)
     <?php echo kratos_otd_inline_assets();
     return ob_get_clean();
 }
-add_shortcode('on_this_day', 'kratos_otd_shortcode');
 
 /**
  * 一次性输出 OTD 内联样式（每个请求最多一次）

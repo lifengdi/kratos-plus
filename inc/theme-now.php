@@ -3,10 +3,10 @@
 /**
  * Now 页面 —— 我最近在做什么
  *
- * - 自定义文章类型 `kratos_now`：每次「更新 Now」= 发一条新 post
+ * - 数据：配套插件注册的文章类型 `kratos_now`，每次「更新 Now」= 发一条新 post；
  *   最新一条是当前展示，历史条目按时间倒序列在下方形成 Now 时间流
  * - `page-now.php` 页面模板
- * - `[now]` 短代码：把最新一条 Now 卡片嵌入任意页面 / 说说
+ * - kratos_now_embed_render()：最新一条 Now 卡片，供配套插件的 `[now]` 短码嵌入任意页面 / 说说
  *
  * 数据字段：
  *   - post_title  可选（标题栏，显示在卡片顶部一句话；留空自动生成时间戳）
@@ -20,120 +20,8 @@
 
 defined('ABSPATH') || exit;
 
-const KRATOS_NOW_CPT = 'kratos_now';
-
-function kratos_now_register_cpt()
-{
-    register_post_type(KRATOS_NOW_CPT, array(
-        'labels' => array(
-            'name'          => __('Now 动态', 'kratos'),
-            'singular_name' => __('Now 动态', 'kratos'),
-            'menu_name'     => __('Now', 'kratos'),
-            'add_new'       => __('新一条 Now', 'kratos'),
-            'add_new_item'  => __('新一条 Now', 'kratos'),
-            'edit_item'     => __('编辑 Now', 'kratos'),
-            'search_items'  => __('搜索 Now', 'kratos'),
-            'not_found'     => __('还没有任何 Now', 'kratos'),
-            'not_found_in_trash' => __('回收站为空', 'kratos'),
-        ),
-        'public'              => false,
-        'show_ui'             => true,
-        'show_in_menu'        => true,
-        'show_in_admin_bar'   => true,
-        'show_in_rest'        => true,
-        'menu_position'       => 7,
-        'menu_icon'           => 'dashicons-clock',
-        'has_archive'         => false,
-        'rewrite'             => false,
-        'exclude_from_search' => true,
-        'publicly_queryable'  => false,
-        'hierarchical'        => false,
-        'capability_type'     => 'post',
-        'supports'            => array('title', 'editor', 'custom-fields', 'revisions'),
-    ));
-}
-add_action('init', 'kratos_now_register_cpt');
-
-/**
- * 后台标题占位符提示
- */
-function kratos_now_title_placeholder($placeholder, $post)
-{
-    if ($post && $post->post_type === KRATOS_NOW_CPT) {
-        return __('一句话状态', 'kratos');
-    }
-    return $placeholder;
-}
-add_filter('enter_title_here', 'kratos_now_title_placeholder', 10, 2);
-
-/**
- * 后台编辑器右侧加一个 metabox 用来填心情 / 地点，避免用户去翻自定义字段
- */
-function kratos_now_metabox()
-{
-    add_meta_box('kratos_now_meta', __('Now 附加信息', 'kratos'), 'kratos_now_metabox_render', KRATOS_NOW_CPT, 'side', 'default');
-}
-add_action('add_meta_boxes', 'kratos_now_metabox');
-
-function kratos_now_metabox_render($post)
-{
-    wp_nonce_field('kratos_now_meta', 'kratos_now_meta_nonce');
-    $mood     = (string) get_post_meta($post->ID, 'kratos_now_mood', true);
-    $location = (string) get_post_meta($post->ID, 'kratos_now_location', true);
-    ?>
-    <p>
-        <label for="kratos_now_mood" style="display:block;margin-bottom:4px;font-weight:600;">
-            <?php _e('心情 emoji（可留空）', 'kratos'); ?>
-        </label>
-        <input type="text" id="kratos_now_mood" name="kratos_now_mood" value="<?php echo esc_attr($mood); ?>" class="widefat" placeholder="🌤 / ☕️ / 🌙 ..." maxlength="16" />
-    </p>
-    <p>
-        <label for="kratos_now_location" style="display:block;margin-bottom:4px;font-weight:600;">
-            <?php _e('地点（可留空）', 'kratos'); ?>
-        </label>
-        <input type="text" id="kratos_now_location" name="kratos_now_location" value="<?php echo esc_attr($location); ?>" class="widefat" placeholder="<?php esc_attr_e('例：杭州 / 家里 / 咖啡馆', 'kratos'); ?>" />
-    </p>
-    <?php
-}
-
-function kratos_now_save_meta($post_id, $post)
-{
-    if ($post->post_type !== KRATOS_NOW_CPT) return;
-    if (!isset($_POST['kratos_now_meta_nonce']) || !wp_verify_nonce($_POST['kratos_now_meta_nonce'], 'kratos_now_meta')) return;
-    if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) return;
-    if (!current_user_can('edit_post', $post_id)) return;
-
-    $mood = isset($_POST['kratos_now_mood']) ? sanitize_text_field(wp_unslash($_POST['kratos_now_mood'])) : '';
-    $location = isset($_POST['kratos_now_location']) ? sanitize_text_field(wp_unslash($_POST['kratos_now_location'])) : '';
-    update_post_meta($post_id, 'kratos_now_mood', $mood);
-    update_post_meta($post_id, 'kratos_now_location', $location);
-}
-add_action('save_post', 'kratos_now_save_meta', 10, 2);
-
-/**
- * 空标题自动生成时间戳（沿用说说的思路，因为标题栏就是「一句话状态」，留空的话至少有个可读标识）
- */
-function kratos_now_auto_title($post_id, $post, $update)
-{
-    if ($post->post_type !== KRATOS_NOW_CPT) return;
-    if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) return;
-
-    $title = trim((string) $post->post_title);
-    if ($title !== '' && strcasecmp($title, 'Auto Draft') !== 0) return;
-
-    $ts = $post->post_date ? strtotime($post->post_date) : (int) current_time('timestamp');
-    if (!$ts || $ts <= 0) $ts = (int) current_time('timestamp');
-    $new_title = sprintf('%s %s', __('Now', 'kratos'), date_i18n('Y-m-d H:i', $ts));
-
-    remove_action('save_post_' . KRATOS_NOW_CPT, 'kratos_now_auto_title', 20);
-    wp_update_post(array(
-        'ID'         => $post_id,
-        'post_title' => $new_title,
-        'post_name'  => sanitize_title($new_title),
-    ));
-    add_action('save_post_' . KRATOS_NOW_CPT, 'kratos_now_auto_title', 20, 3);
-}
-add_action('save_post_' . KRATOS_NOW_CPT, 'kratos_now_auto_title', 20, 3);
+// 文章类型与后台录入在配套插件（modules/now.php），这里只负责读取与渲染；插件不在时已有条目照常展示
+defined('KRATOS_NOW_CPT') || define('KRATOS_NOW_CPT', 'kratos_now');
 
 /**
  * 取最新的 N 条 Now（第一条 = current，其余 = 历史）
@@ -274,7 +162,7 @@ function kratos_now_render_media($images, $videos, $post_id, $variant = 'hero')
     <?php
 }
 
-// 向后兼容：`[now]` 短代码仍复用 hero 渲染
+// 页面模板按「当前 / 历史」分派到 hero 或时间流条目
 function kratos_now_render_item($post, $is_current = false)
 {
     if ($is_current) {
@@ -284,10 +172,8 @@ function kratos_now_render_item($post, $is_current = false)
     }
 }
 
-/**
- * 短代码 [now] —— 嵌入最新一条 Now 卡片（供其他页面 / 说说复用）
- */
-function kratos_now_shortcode($atts)
+// 最新一条 Now 卡片。[now] 短码由配套插件注册（modules/now.php），经 filter 交回这里渲染
+function kratos_now_embed_render()
 {
     $items = kratos_now_get_items(1);
     if (empty($items)) return '';
@@ -299,7 +185,9 @@ function kratos_now_shortcode($atts)
     <?php echo kratos_now_inline_assets();
     return ob_get_clean();
 }
-add_shortcode('now', 'kratos_now_shortcode');
+add_filter('kratos_companion_now_html', function ($html) {
+    return $html !== '' ? $html : kratos_now_embed_render();
+});
 
 /**
  * Now 页面 body class

@@ -5,7 +5,7 @@
  *
  * 「关于本站」的数据页：建站天数 / 文章与字数 / 发布节奏 / 年度产出 /
  * 分类占比 / 最勤评论者 / 评论者地域分布。
- * 数据由 [site_dashboard] 短码（inc/theme-site-dashboard.php）统一组织，
+ * 数据由 [site_dashboard] 短码（配套插件 modules/site-dashboard.php）统一组织，
  * 全部复用既有模块的数据层（归档统计 / 评论排行 / 阅读增强 / 地域分布）。
  *
  *   - 标题 / 副标题：[site_dashboard title="..." subtitle="..."]
@@ -30,7 +30,7 @@ $kratos_cols = kratos_layout_cols(); ?>
                     update_post_caches($posts); ?>
                     <div class="content" id="lightgallery">
                         <?php the_content(); ?>
-                        <?php echo do_shortcode('[site_dashboard]'); ?>
+                        <?php echo kratos_companion_shortcode('[site_dashboard]'); ?>
                     </div>
                 <?php endif; ?>
             </div>

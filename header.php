@@ -33,9 +33,6 @@
         wp_print_scripts('jquery');
     }
     mourning();
-    if (kratos_option('seo_statistical')) {
-        echo kratos_option('seo_statistical');
-    }
     ?>
 </head>
 <?php flush(); ?>

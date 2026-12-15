@@ -20,7 +20,7 @@ $title = $term ? $term->name : __('观影读书录', 'kratos');
         <div class="row">
             <div class="<?php echo $kratos_cols['main']; ?> details">
                 <div class="content">
-                    <?php echo do_shortcode(sprintf('[media_library default_type="%s" title="%s"]', esc_attr($slug), esc_attr($title))); ?>
+                    <?php echo kratos_companion_shortcode(sprintf('[media_library default_type="%s" title="%s"]', esc_attr($slug), esc_attr($title))); ?>
                 </div>
             </div>
             <?php if ( kratos_perf_show_sidebar() ) : ?>

@@ -4,7 +4,7 @@
  * Template Name: 特色首页
  *
  * 杂志式首页：焦点区 / 推荐位 / 分类专区（tab）/ 热门榜 / 最新文章 / 数据条。
- * 数据与 markup 由 [home_featured] 短码组织（inc/theme-home-featured.php）。
+ * 数据与 markup 由 kratos_home_featured_render() 组织（inc/theme-home-featured.php）。
  *
  * 启用方式：
  *   1. 新建一个页面，右侧「页面属性 → 模板」选「特色首页」并发布；
@@ -39,7 +39,7 @@ $kratos_hf_main = $kratos_hf_sidebar ? $kratos_cols['main'] : 'col-lg-12'; ?>
                     update_post_caches($posts); ?>
                     <div class="content" id="lightgallery">
                         <?php the_content(); ?>
-                        <?php echo do_shortcode('[home_featured]'); ?>
+                        <?php echo kratos_home_featured_render(); ?>
                     </div>
                 <?php endif; ?>
             </div>

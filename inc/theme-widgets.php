@@ -1095,7 +1095,7 @@ class widget_toc extends WP_Widget
  * 图标展示逻辑与友链页面（[friend_links] 短码）保持一致：
  *   - 有 Logo → 展示图片，加载失败时 onerror 回退到首字母占位
  *   - 无 Logo → 直接展示首字母占位（渐变底色由站点名 hash 稳定生成）
- * 复用 inc/theme-friend-links.php 里的 kratos_friend_first_letter /
+ * 复用配套插件 modules/friend-links.php 里的 kratos_friend_first_letter /
  * kratos_friend_placeholder_color（渲染时两文件均已加载）。
  */
 class widget_links extends WP_Widget

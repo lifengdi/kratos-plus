@@ -19,7 +19,7 @@ $kratos_cols = kratos_layout_cols(); ?>
                 <?php if (have_posts()) : the_post(); ?>
                     <div class="content" id="lightgallery">
                         <?php the_content(); ?>
-                        <?php echo do_shortcode('[media_library]'); ?>
+                        <?php echo kratos_companion_shortcode('[media_library]'); ?>
                     </div>
                 <?php endif; ?>
             </div>

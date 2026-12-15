@@ -27,7 +27,7 @@ $kratos_cols = kratos_layout_cols(); ?>
                     update_post_caches($posts); ?>
                     <div class="content" id="lightgallery">
                         <?php the_content(); ?>
-                        <?php echo do_shortcode('[heart_comments]'); ?>
+                        <?php echo kratos_companion_shortcode('[heart_comments]'); ?>
                     </div>
                 <?php endif; ?>
                 <?php comments_template(); ?>

@@ -69,89 +69,12 @@ function love()
 add_action('wp_ajax_nopriv_love', 'love');
 add_action('wp_ajax_love', 'love');
 
-/**
- * 文章阅读次数统计。
- *
- * 不走 update_post_meta()：一是「读 + 1 再写回」在并发下会丢计数；二是它会触发
- * updated_post_meta → wp_cache_set_posts_last_changed()，每次浏览都让全站 WP_Query
- * 查询缓存失效（装了持久对象缓存时尤其亏）。这里用一条原子 UPDATE 自增。
- * 非持久缓存只活在本请求内，就地 +1 即可，模板读 views 不必重查；持久缓存是多请求
- * 共享的，就地 +1 在并发下会互相覆盖、永久落后于库，只能删掉让下次从库里重读。
- */
-function set_post_views()
-{
-    if (!is_singular()) {
-        return;
-    }
-    global $post, $wpdb;
-    $post_ID = $post ? (int) $post->ID : 0;
-    if (!$post_ID) {
-        return;
-    }
-    $rows = $wpdb->query($wpdb->prepare(
-        "UPDATE {$wpdb->postmeta} SET meta_value = meta_value + 1 WHERE post_id = %d AND meta_key = 'views'",
-        $post_ID
-    ));
-    if (!$rows) {
-        add_post_meta($post_ID, 'views', 1, true);
-        return;
-    }
-    if (!wp_using_ext_object_cache()) {
-        $meta = wp_cache_get($post_ID, 'post_meta');
-        if (is_array($meta) && isset($meta['views'][0])) {
-            $meta['views'][0] = (string) ((int) $meta['views'][0] + 1);
-            wp_cache_set($post_ID, $meta, 'post_meta');
-        }
-        return;
-    }
-    // 外置对象缓存下并发 +1 会互相覆盖，只能删掉让下次回库读（原先 update_post_meta 同样会删）。
-    // 直接 UPDATE 不触发 updated_post_meta，posts 的 last_changed 不变，按热度排序的查询缓存就不刷新；
-    // 每次浏览都 bump 又会把全站文章查询缓存打穿，所以 10 分钟内只 bump 一次（wp_cache_add 原子占位）。
-    // ponytail: 热度排序最多滞后 10 分钟。
-    wp_cache_delete($post_ID, 'post_meta');
-    if (wp_cache_add('views_lc_throttle', 1, 'kratos', 10 * MINUTE_IN_SECONDS)) {
-        wp_cache_set_posts_last_changed();
-    }
-}
-add_action('wp_head', 'set_post_views');
-
+// 热度只读不写：计数由配套插件负责，插件不在时显示停在原值
 function get_post_views($echo = 1)
 {
     global $post;
-    $post_ID = $post->ID;
-    $views = (int) get_post_meta($post_ID, 'views', true);
-    return $views;
+    return (int) get_post_meta($post->ID, 'views', true);
 }
-
-// 后台「所有文章」列表新增「热度」列（可排序）
-add_filter('manage_post_posts_columns', function ($cols) {
-    $new = array();
-    foreach ($cols as $k => $v) {
-        if ($k === 'date') {
-            $new['post_views'] = __('热度', 'kratos');
-        }
-        $new[$k] = $v;
-    }
-    if (!isset($new['post_views'])) {
-        $new['post_views'] = __('热度', 'kratos');
-    }
-    return $new;
-});
-add_action('manage_post_posts_custom_column', function ($col, $post_id) {
-    if ($col !== 'post_views') return;
-    $views = (int) get_post_meta($post_id, 'views', true);
-    echo '<span class="kratos-post-views">' . esc_html(number_format_i18n($views)) . '</span>';
-}, 10, 2);
-add_filter('manage_edit-post_sortable_columns', function ($cols) {
-    $cols['post_views'] = 'post_views';
-    return $cols;
-});
-add_action('pre_get_posts', function ($q) {
-    if (!is_admin() || !$q->is_main_query()) return;
-    if ($q->get('orderby') !== 'post_views') return;
-    $q->set('meta_key', 'views');
-    $q->set('orderby', 'meta_value_num');
-});
 
 // 文章列表简介内容
 function custom_excerpt_length($length)
@@ -621,30 +544,6 @@ function get_wpsmiliestrans()
     return $output;
 }
 
-// 独立开关：屏蔽小工具区块编辑器（切回经典拖拽小工具界面）
-if (kratos_option('g_classic_widgets', true)) {
-    add_filter('gutenberg_use_widgets_block_editor', '__return_false');
-    add_filter('use_widgets_block_editor', '__return_false');
-}
-
-if (!kratos_option('g_gutenberg', false)) {
-    // 禁用 Gutenberg 编辑器
-    add_filter('use_block_editor_for_post', '__return_false');
-    add_filter('gutenberg_use_widgets_block_editor', '__return_false');
-    add_filter('use_widgets_block_editor', '__return_false');
-    remove_action('wp_enqueue_scripts', 'wp_common_block_scripts_and_styles');
-
-    // 删除前端的block library的css资源，
-    add_action('wp_enqueue_scripts', 'remove_block_library_css', 100);
-    function remove_block_library_css()
-    {
-        wp_dequeue_style('wp-block-library');
-    }
-
-    // 禁用 Auto Embeds
-    remove_filter('the_content', array($GLOBALS['wp_embed'], 'autoembed'), 8);
-}
-
 // 文章评论增强
 function comment_add_at($comment_text, $comment = null)
 {
@@ -674,73 +573,6 @@ function recover_comment_fields($comment_fields)
 }
 add_filter('comment_form_fields', 'recover_comment_fields');
 
-$new_meta_boxes =
-    array(
-        "description" => array(
-            "name" => "seo_description",
-            "std" => "",
-            "title" => __('描述', 'kratos')
-        ),
-        "keywords" => array(
-            "name" => "seo_keywords",
-            "std" => "",
-            "title" => __('关键词', 'kratos')
-        )
-    );
-
-function seo_meta_boxes()
-{
-    $post_types = get_post_types();
-    add_meta_box('meta-box-id', __('SEO 设置', 'kratos'), 'post_seo_callback', $post_types);
-}
-add_action('add_meta_boxes', 'seo_meta_boxes');
-
-function post_seo_callback($post)
-{
-    global $new_meta_boxes;
-
-    foreach ($new_meta_boxes as $meta_box) {
-        $meta_box_value = get_post_meta($post->ID, $meta_box['name'] . '_value', true);
-
-        if ($meta_box_value == "")
-            $meta_box_value = $meta_box['std'];
-
-        echo '<h3 style="font-size: 14px; padding: 9px 0; margin: 0; line-height: 1.4;">' . $meta_box['title'] . '</h3>';
-        echo '<textarea cols="60" rows="3" style="width:100%" name="' . $meta_box['name'] . '_value">' . $meta_box_value . '</textarea><br/>';
-    }
-
-    echo '<input type="hidden" name="metaboxes_nonce" id="metaboxes_nonce" value="' . wp_create_nonce(plugin_basename(__FILE__)) . '" />';
-}
-
-if (kratos_option('g_image_filter', true)) {
-    add_action('admin_footer-post-new.php', 'fanly_mediapanel_lock_uploaded');
-    add_action('admin_footer-post.php', 'fanly_mediapanel_lock_uploaded');
-    function fanly_mediapanel_lock_uploaded()
-    {
-        echo '<script type="text/javascript">var $i=0;jQuery(document).on("DOMNodeInserted", function(){if(jQuery("#media-attachment-filters").length>0&&$i==0){jQuery(\'select.attachment-filters [value="uploaded"]\').attr(\'selected\',true).parent().trigger(\'change\');$i++;}});</script>';
-    }
-}
-
-function wpdocs_save_meta_box($post_id)
-{
-    global $new_meta_boxes;
-
-    if (!wp_verify_nonce(isset($_POST['metaboxes_nonce']) ? $_POST['metaboxes_nonce'] : null, plugin_basename(__FILE__)))
-        return;
-
-    if (!current_user_can('edit_posts', $post_id))
-        return;
-
-    foreach ($new_meta_boxes as $meta_box) {
-        $data = $_POST[$meta_box['name'] . '_value'];
-
-        if ($data == "")
-            delete_post_meta($post_id, $meta_box['name'] . '_value', get_post_meta($post_id, $meta_box['name'] . '_value', true));
-        else
-            update_post_meta($post_id, $meta_box['name'] . '_value', $data);
-    }
-}
-add_action('save_post', 'wpdocs_save_meta_box');
 
 // 主页轮播
 function kratos_carousel()

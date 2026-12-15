@@ -9,8 +9,8 @@
  * 标题头复用「特色标题」页面的 kfl-header 视觉：页面标题作为大标题，
  * 页面摘录作为副标题（无摘录则不显示副标题及分隔线）。
  *
- * 后端聚合 / 缓存 / REST 接口 / 手动徽章：inc/theme-visitor-center.php
- * 前端：assets/js/visitor-center.js + assets/css/visitor-center.css
+ * 后端聚合 / 缓存 / REST 接口 / 手动徽章：配套插件 modules/visitor-center.php
+ * 前端：配套插件 assets/js/visitor-center.js + assets/css/visitor-center.css
  *
  * 需在「主题选项 → 基础配置 → 游客中心」中开启 `g_visitor_center_enable`；
  * 未开启时 REST 接口返回 404，页面显示未启用提示。
@@ -57,7 +57,9 @@ $kratos_cols = kratos_layout_cols(); ?>
                                 </div>
                             <?php else : ?>
                                 <p style="text-align:center;padding:40px 20px;color:#888;">
-                                    <?php _e('游客中心未启用，请在「主题选项 → 基础配置 → 游客中心」中开启。', 'kratos'); ?>
+                                    <?php echo function_exists('kratos_vc_enabled')
+                                        ? esc_html__('游客中心未启用，请在「主题设置 → 特色页面 → 游客中心」中开启。', 'kratos')
+                                        : esc_html__('游客中心由配套插件 Kratos-plus Companion 提供，插件未启用时无法使用。', 'kratos'); ?>
                                 </p>
                             <?php endif; ?>
                         </div>

@@ -582,7 +582,7 @@ body.has-kratos-darkmode-toggle .k-footer .f-toolbox .gotop.gotop-haswechat {
     bottom: 180px;
 }
 
-/* 系列文章卡片：inc/theme-series.php 内联样式基于 --kr-skin-* 变量，
+/* 系列文章卡片：配套插件 modules/series.php 内联样式基于 --kr-skin-* 变量，
  * 未启用每日皮肤时暗夜下会 fallback 到浅色底。这里显式给暗色骨架赋值。 */
 html[data-theme="dark"] .kratos-series {
     background: var(--kr-bg-elev);

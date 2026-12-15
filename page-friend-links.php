@@ -27,7 +27,7 @@ $kratos_cols = kratos_layout_cols(); ?>
                     update_post_caches($posts); ?>
                     <div class="content" id="lightgallery">
                         <?php the_content(); ?>
-                        <?php echo do_shortcode('[friend_links]'); ?>
+                        <?php echo kratos_companion_shortcode('[friend_links]'); ?>
                     </div>
                 <?php endif; ?>
                 <?php comments_template(); ?>

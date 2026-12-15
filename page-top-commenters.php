@@ -25,7 +25,7 @@ $kratos_cols = kratos_layout_cols(); ?>
                     update_post_caches($posts); ?>
                     <div class="content" id="lightgallery">
                         <?php the_content(); ?>
-                        <?php echo do_shortcode('[top_commenters]'); ?>
+                        <?php echo kratos_companion_shortcode('[top_commenters]'); ?>
                     </div>
                 <?php endif; ?>
                 <?php comments_template(); ?>

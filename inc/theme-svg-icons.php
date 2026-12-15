@@ -321,3 +321,8 @@ function kratos_icon($icon_class, $extra_class = '', $attrs = array())
     // FA class 直接渲染
     return kratos_fa_svg($icon_class, $extra_class, $attrs);
 }
+
+// 配套插件只自带几个固定图标，其余（分享平台、徽章等可配置图标）交给本主题渲染
+add_filter('kratos_companion_icon_svg', function ($svg, $icon, $extra_class) {
+    return $svg !== '' ? $svg : kratos_icon($icon, $extra_class);
+}, 10, 3);

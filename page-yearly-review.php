@@ -23,7 +23,7 @@ $kratos_cols = kratos_layout_cols();
                             <?php the_content(); ?>
                         </div>
                     <?php } ?>
-                    <?php echo kratos_yr_render(); ?>
+                    <?php echo kratos_companion_shortcode('[yearly_review]'); ?>
                 <?php endif; ?>
             </div>
             <?php if ( kratos_perf_show_sidebar() ) : ?>

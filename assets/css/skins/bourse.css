@@ -988,7 +988,7 @@ html[data-weekday-skin="bourse"]:not([data-theme="dark"]) .kratos-heart-shortcod
     border: var(--kr-shape-border) !important;
     box-shadow: var(--kr-shape-shadow-sm);
 }
-/* 头像图片本体默认 border-radius:50%（theme-comment-heart.php 内联 !important），必须显式改方形 */
+/* 头像图片本体默认 border-radius:50%（配套插件 modules/comment-heart.php 内联 !important），必须显式改方形 */
 html[data-weekday-skin="bourse"]:not([data-theme="dark"]) .kratos-heart-shortcode .khs-avatar-img,
 html[data-weekday-skin="bourse"]:not([data-theme="dark"]) .kratos-heart-shortcode .khs-avatar img {
     border-radius: var(--kr-shape-radius) !important;

@@ -20,122 +20,12 @@ add_filter('document_title_parts', function ($parts) {
     return $parts;
 });
 
-// Keywords 配置
-function keywords()
-{
-    global $post;
-    $keywords = '';
-    if (is_home()) {
-        $keywords = kratos_option('seo_keywords');
-    } elseif (is_single()) {
-        $keywords = get_post_meta($post->ID, "seo_keywords_value", true);
-        if ($keywords == '') {
-            $tags = wp_get_post_tags($post->ID);
-            foreach ($tags as $tag) {
-                $keywords = $keywords . $tag->name . ",";
-            }
-            $keywords = rtrim($keywords, ',');
-        }
-    } elseif (is_page()) {
-        $keywords = get_post_meta($post->ID, "seo_keywords_value", true);
-        if ($keywords == '') {
-            $keywords = kratos_option('seo_keywords');
-        }
-    } else {
-        $keywords = single_tag_title('', false);
-    }
-    return trim(esc_attr(strip_tags($keywords)));
-}
-
-// Description 配置
-function description()
-{
-    global $post;
-    $description = '';
-    if (is_home()) {
-        $description = kratos_option('seo_description');
-    } elseif (is_single()) {
-        $description = get_post_meta($post->ID, "seo_description_value", true);
-        if ($description == '') {
-            $description = get_the_excerpt();
-        }
-        if ($description == '') {
-            $description = str_replace("\n", "", mb_strimwidth(strip_tags($post->post_content), 0, 200, "…", 'utf-8'));
-        }
-    } elseif (is_category()) {
-        $description = category_description();
-    } elseif (is_tag()) {
-        $description = tag_description();
-    } elseif (is_page()) {
-        $description = get_post_meta($post->ID, "seo_description_value", true);
-        if ($description == '') {
-            $description = kratos_option('seo_description');
-        }
-    }
-    // 作者页 / 日期归档 / 搜索页等无专属描述的场景，回落到站点描述，避免空 meta
-    if (trim(strip_tags((string) $description)) === '') {
-        $description = kratos_option('seo_description', get_bloginfo('description'));
-    }
-    return trim(esc_attr(strip_tags($description)));
-}
-
-// robots.txt 配置
-add_filter('robots_txt', function ($output, $public) {
-    if ('0' == $public) {
-        return "User-agent: *\nDisallow: /\n";
-    } else {
-        $custom = kratos_option('seo_robots_fieldset')['seo_robots'] ?? '';
-        if (empty($custom)) {
-            return $output;
-        }
-        $custom = esc_attr(strip_tags($custom));
-        // 核心的 WP_Sitemaps::add_robots() 挂在本 filter 的 priority 0，已经把
-        // 「Sitemap: .../wp-sitemap.xml」写进 $output；自定义内容整体替换会把它一起吃掉，
-        // 站点地图从此不再被声明。这里把原有的 Sitemap 行显式续回去。
-        if (stripos($custom, 'sitemap:') === false && preg_match_all('/^[ \t]*Sitemap:.*$/mi', $output, $m)) {
-            $custom = rtrim($custom, "\r\n") . "\n\n" . implode("\n", array_map('trim', $m[0])) . "\n";
-        }
-        return $custom;
-    }
-}, 10, 2);
-
 // 哀悼黑白站点
 function mourning()
 {
     if (kratos_option('g_rip', false)) {
         echo '<style type="text/css">html{filter: grayscale(100%);-webkit-filter: grayscale(100%);-moz-filter: grayscale(100%);-ms-filter: grayscale(100%);-o-filter: grayscale(100%);filter: progid:DXImageTransform.Microsoft.BasicImage(grayscale=1);filter: gray;-webkit-filter: grayscale(1); } </style>';
     }
-}
-
-// 抓取图片链接（搜索引擎或者社交工具分享时抓取图片的链接）
-function share_thumbnail_url()
-{
-    global $post;
-    if (!is_object($post))
-        return;
-    if (has_post_thumbnail($post->ID)) {
-        $post_thumbnail_id = get_post_thumbnail_id($post);
-        // Return array|false Array of image data, or boolean false if no image is available.
-        $img = wp_get_attachment_image_src($post_thumbnail_id, 'full');
-        $img && $img = $img[0];
-    } else {
-        $content = $post->post_content;
-        preg_match_all('/<img.*?(?: |\\t|\\r|\\n)?src=[\'"]?(.+?)[\'"]?(?:(?: |\\t|\\r|\\n)+.*?); ?>/sim', $content, $strResult, PREG_PATTERN_ORDER);
-        if (!empty($strResult[1])) {
-            $img = $strResult[1][0];
-        } else {
-            $img = kratos_option('seo_shareimg', ASSET_PATH . '/assets/img/default.jpg');
-        }
-    }
-    return $img;
-}
-
-// 支持上传 svg
-add_filter('upload_mimes', 'upload_svg');
-function upload_svg($existing_mimes = array())
-{
-    $existing_mimes['svg'] = 'image/svg+xml';
-    return $existing_mimes;
 }
 
 /**
@@ -151,13 +41,24 @@ function upload_svg($existing_mimes = array())
  */
 function kratos_featured_pagers()
 {
-    return (array) apply_filters('kratos_featured_pagers', array(
+    return (array) apply_filters('kratos_featured_pagers', array());
+}
+
+// 本主题的专属模板分页表挂在 filter 上而不是写死在函数里：配套插件的 SEO（canonical 自指、旧参数 301）
+// 读的是同一个 filter，主题不能被插件调用函数
+add_filter('kratos_featured_pagers', function ($pagers) {
+    return $pagers + array(
         'ss_page'  => 'page-shuoshuo.php',
         'khc_page' => 'page-heart-comments.php',
         'tl_page'  => 'page-timeline.php',
         'ffd_page' => 'page-friend-feed.php',
-    ));
-}
+    );
+}, 5);
+
+// 配套插件 SEO 的兜底分享图（文章无配图且「收录配置」没设分享图时）
+add_filter('kratos_companion_default_share_image', function ($url) {
+    return $url !== '' ? $url : ASSET_PATH . '/assets/img/default.jpg';
+});
 
 /** 当前请求是否处于「专属模板页 + 可用路径分页」状态 */
 function kratos_featured_path_paging($template)
@@ -201,3 +102,27 @@ function kratos_featured_page_url($page, $template, $param, $anchor = '')
 
     return $url . $anchor;
 }
+
+/**
+ * 短码由配套插件提供、模板属于主题的专属页：给 body 打标，让皮肤层豁免对外层 .details 的装饰。
+ */
+add_filter('body_class', function ($classes) {
+    $map = array(
+        'page-heart-comments.php'  => 'is-kratos-heart-page',
+        'page-top-commenters.php'  => 'is-kratos-topcommenters-page',
+        'page-friend-links.php'    => 'is-kratos-friend-links-page',
+        'page-friend-feed.php'     => 'is-kratos-friend-feed-page',
+        'page-site-dashboard.php'  => 'is-kratos-dashboard-page',
+        'page-visitor-center.php'  => 'is-kratos-visitor-center-page',
+        'page-archives.php'        => 'is-kratos-archives-page',
+        'page-timeline.php'        => 'is-kratos-timeline-page',
+        'page-yearly-review.php'   => 'is-kratos-yearly-review-page',
+    );
+    foreach ($map as $template => $class) {
+        if (is_page_template($template)) {
+            $classes[] = $class;
+            break;
+        }
+    }
+    return $classes;
+});

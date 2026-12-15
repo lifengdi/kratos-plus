@@ -84,15 +84,33 @@ function kratos_weekday_switcher_enabled()
  *   2. 命令面板的皮肤分组（g_cmdk + g_cmdk_show_skins）
  * 两者相互独立，任一开启即需要覆盖能力。
  *
- * 这里直接读选项而不调用命令面板模块的函数，避免两个模块间产生加载顺序依赖。
+ * 这里直接读选项而不调用命令面板模块的函数：命令面板在配套插件里，主题不调用插件函数。
  */
 function kratos_weekday_override_enabled()
 {
     if (kratos_weekday_switcher_enabled()) {
         return true;
     }
-    return (bool) kratos_option('g_cmdk', true) && (bool) kratos_option('g_cmdk_show_skins', false);
+    // 命令面板在配套插件里，插件不在时这个入口不存在
+    return defined('KRATOS_COMPANION_VERSION')
+        && (bool) kratos_option('g_cmdk', true) && (bool) kratos_option('g_cmdk_show_skins', false);
 }
+
+// 配套插件命令面板里的「皮肤 / 暗夜」分组：能力在本主题，经 filter 交给插件
+add_filter('kratos_companion_cmdk_theme', function ($data) {
+    $skins = array();
+    foreach (kratos_weekday_options() as $slug => $label) {
+        $skins[] = array('slug' => $slug, 'label' => $label);
+    }
+    // 只看暗夜总开关、不看 g_darkmode_toggle：后者只决定页脚是否挂按钮，dark.css / dark.js
+    // 在总开关打开时就已加载，所以「开了暗夜但关了页脚按钮」时，命令面板正是唯一的切换入口
+    return array_merge((array) $data, array(
+        'skins'        => $skins,
+        'skinStorage'  => kratos_weekday_switcher_storage_key(),
+        'skinSentinel' => kratos_weekday_switcher_default_sentinel(),
+        'dark'         => (bool) kratos_option('g_darkmode', false),
+    ));
+});
 
 /**
  * 「额外皮肤」slug → 独立 CSS 文件名映射。

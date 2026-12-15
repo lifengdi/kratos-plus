@@ -4,7 +4,7 @@
  * 特色首页（Featured Home）
  *
  * 提供:
- *   - [home_featured] 短码：按后台编排的模块顺序渲染杂志式首页。
+ *   - kratos_home_featured_render()：按后台编排的模块顺序渲染杂志式首页，由 page-home-featured.php 调用。
  *     七个模块：
  *       hero      焦点区   —— 1 篇大图主推 + 右侧若干次推
  *       recommend 推荐位   —— 三列图上文下卡片（置顶 / 指定分类 / 指定标签 / 手选 ID）
@@ -762,7 +762,7 @@ function kratos_home_render_comment()
         $html .= '<div class="khf-cmt-head">';
         // 用 get_comment_author_link() 而非 get_comment_author()：等级徽章、走心徽章、
         // 友链徽章都挂在 get_comment_author_link filter 上（优先级 10 / 11 / 12，
-        // 见 theme-comment-rank / -heart / -link.php），取纯文本作者名就全丢了。
+        // 见配套插件 modules/comment-rank / -heart / -blogroll.php），取纯文本作者名就全丢了。
         // 该函数把 comment_ID 作为第三个参数传给 filter，无需依赖 $GLOBALS['comment']。
         // 返回值是 WP 已转义的 HTML，不能再 esc_html。
         $html .= '<span class="khf-cmt-author">' . get_comment_author_link($c) . '</span>';
@@ -892,8 +892,8 @@ function kratos_home_render_all()
     return $html === '' ? '' : '<div class="kratos-home">' . $html . '</div>';
 }
 
-/** [home_featured] 短码。 */
-function kratos_home_featured_shortcode($atts = array())
+// 特色首页整页输出，由 page-home-featured.php 直接调用（主题不注册短码，见 CLAUDE.md 配套插件一节）
+function kratos_home_featured_render()
 {
     if (!kratos_option('hf_enabled', true)) {
         return '';
@@ -919,7 +919,6 @@ function kratos_home_featured_shortcode($atts = array())
 
     return $html;
 }
-add_shortcode('home_featured', 'kratos_home_featured_shortcode');
 
 /** 清缓存：文章、分类标签、评论、主题选项变动都会影响首页内容。 */
 function kratos_home_flush_cache()
@@ -938,14 +937,10 @@ add_action('csf_kratos_options_saved', 'kratos_home_flush_cache');
  * 资源加载 + body class
  * ========================================================================= */
 
-/** 当前请求是否用到特色首页（模板命中或正文含短码）。 */
+/** 当前请求是否用到特色首页。 */
 function kratos_home_is_active()
 {
-    if (is_page() && function_exists('is_page_template') && is_page_template('page-home-featured.php')) {
-        return true;
-    }
-    global $post;
-    return is_a($post, 'WP_Post') && has_shortcode((string) $post->post_content, 'home_featured');
+    return is_page() && is_page_template('page-home-featured.php');
 }
 
 function kratos_home_enqueue_assets()

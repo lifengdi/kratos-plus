@@ -27,12 +27,10 @@ define('KRATOS_UPDATE_CACHE_TTL', 12 * HOUR_IN_SECONDS);
 /**
  * 底层：请求 GitHub Releases API 的某个端点并缓存。
  *
- * @param string $endpoint 相对 endpoint，例如 "releases/latest" 或 "releases/tags/v1.1.1"
- * @param string $cache_key
- * @param bool   $force
- * @return array|null 解析后的 release 数据，失败返回 null
+ * $endpoint 为相对路径（"releases/latest"、"releases/tags/v1.1.1"），$repo 缺省为主题仓库，
+ * 配套插件页（inc/theme-companion.php）传插件仓库。失败返回 null。
  */
-function kratos_release_api($endpoint, $cache_key, $force = false)
+function kratos_release_api($endpoint, $cache_key, $force = false, $repo = KRATOS_UPDATE_REPO)
 {
     if (!$force) {
         $cached = get_transient($cache_key);
@@ -48,8 +46,8 @@ function kratos_release_api($endpoint, $cache_key, $force = false)
     // 国内站点连不上或被限流 GitHub API（403），故按「更新下载源」选项决定先后，失败回落另一端
     $gitee_first = function_exists('kratos_plus_should_use_gitee') && kratos_plus_should_use_gitee();
     $bases = array(
-        'github' => 'https://api.github.com/repos/' . KRATOS_UPDATE_REPO . '/',
-        'gitee'  => 'https://gitee.com/api/v5/repos/' . KRATOS_UPDATE_REPO . '/',
+        'github' => 'https://api.github.com/repos/' . $repo . '/',
+        'gitee'  => 'https://gitee.com/api/v5/repos/' . $repo . '/',
     );
     if ($gitee_first) {
         $bases = array_reverse($bases, true);
@@ -88,7 +86,7 @@ function kratos_release_api($endpoint, $cache_key, $force = false)
         'version'      => ltrim($tag, 'vV'),
         'name'         => (string) ($data['name'] ?? $tag),
         'body'         => (string) ($data['body'] ?? ''),
-        'url'          => (string) ($data['html_url'] ?? ('https://' . ($from === 'gitee' ? 'gitee.com' : 'github.com') . '/' . KRATOS_UPDATE_REPO . '/releases/tag/' . $tag)),
+        'url'          => (string) ($data['html_url'] ?? ('https://' . ($from === 'gitee' ? 'gitee.com' : 'github.com') . '/' . $repo . '/releases/tag/' . $tag)),
         'source'       => $from,
         'published_at' => (string) ($data['published_at'] ?? ''),
     );

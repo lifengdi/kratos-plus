@@ -1,12 +1,11 @@
 <?php
 
 /**
- * 说说（朋友圈式短动态）
+ * 说说（朋友圈式短动态）—— 展示层
  *
- * - 注册自定义文章类型 `shuoshuo`，与博客文章 `post` 完全隔离：
- *   不参与首页主循环、不出现在 RSS / 搜索结果里。
- * - 后台发表时不需要填标题：保存时若为空，自动生成 `说说 YYYY-MM-DD HH:mm:ss`。
- * - 前台展示由页面模板 `page-shuoshuo.php` + 短码 `[shuoshuo_feed]` 提供。
+ * 自定义文章类型 `shuoshuo` 的注册、固定链接、首页排除、自动标题在配套插件 Kratos-plus Companion
+ * （modules/shuoshuo.php）里；插件未启用时 CPT 不存在，下面的查询自然取不到数据。
+ * 前台展示由页面模板 `page-shuoshuo.php` 与 kratos_shuoshuo_feed_render() 提供；`[shuoshuo_feed]` 短码由配套插件注册、经 filter 交回这里渲染。
  *
  * @author Dylan Li
  * @license GPL-3.0 License
@@ -14,7 +13,8 @@
 
 defined('ABSPATH') || exit;
 
-const KRATOS_SHUOSHUO_CPT = 'shuoshuo';
+// 插件里同样按 defined() 定义，谁先加载都不会重复声明
+defined('KRATOS_SHUOSHUO_CPT') || define('KRATOS_SHUOSHUO_CPT', 'shuoshuo');
 
 /**
  * 保证说说列表页 / 详情页一定加载 lightGallery 资源。
@@ -55,143 +55,6 @@ function kratos_shuoshuo_ensure_lightgallery()
     }
 }
 add_action('wp_enqueue_scripts', 'kratos_shuoshuo_enqueue_lightgallery', 20);
-
-/* ============================================================
- *  注册自定义文章类型
- * ============================================================ */
-
-function kratos_shuoshuo_register_cpt()
-{
-    $labels = array(
-        'name'               => __('说说', 'kratos'),
-        'singular_name'      => __('说说', 'kratos'),
-        'menu_name'          => __('说说', 'kratos'),
-        'add_new'            => __('发布说说', 'kratos'),
-        'add_new_item'       => __('发布新说说', 'kratos'),
-        'edit_item'          => __('编辑说说', 'kratos'),
-        'new_item'           => __('新说说', 'kratos'),
-        'view_item'          => __('查看说说', 'kratos'),
-        'search_items'       => __('搜索说说', 'kratos'),
-        'not_found'          => __('暂无说说', 'kratos'),
-        'not_found_in_trash' => __('回收站为空', 'kratos'),
-    );
-
-    register_post_type(KRATOS_SHUOSHUO_CPT, array(
-        'labels'              => $labels,
-        'public'              => true,
-        'show_ui'             => true,
-        'show_in_menu'        => true,
-        'show_in_admin_bar'   => true,
-        'show_in_nav_menus'   => true,
-        'menu_position'       => 6,
-        'menu_icon'           => 'dashicons-format-status',
-        'has_archive'         => false,
-        'rewrite'             => array('slug' => 'shuoshuo', 'with_front' => false),
-        'exclude_from_search' => true,
-        'publicly_queryable'  => true,
-        'hierarchical'        => false,
-        'capability_type'     => 'post',
-        'supports'            => array('editor', 'author', 'thumbnail', 'comments', 'custom-fields'),
-    ));
-}
-add_action('init', 'kratos_shuoshuo_register_cpt');
-
-/**
- * CPT 注册后一次性刷新固定链接，避免 `/?shuoshuo=...` 单条页 404。
- *
- * 用 option 做幂等标记；rewrite 规则版本变了（比如改 slug）时 bump 这个版本号即可重新刷一次。
- */
-function kratos_shuoshuo_maybe_flush_rewrites()
-{
-    $version = '1';
-    if (kratos_flag_option('kratos_shuoshuo_rewrite_flushed') === $version) {
-        return;
-    }
-    flush_rewrite_rules(false);
-    update_option('kratos_shuoshuo_rewrite_flushed', $version, true);
-}
-add_action('init', 'kratos_shuoshuo_maybe_flush_rewrites', 11);
-
-/**
- * 把说说从首页主循环里排除，避免和博客文章混在一起。
- * 页面模板内部用自己的 WP_Query 单独取数据，不受这条过滤影响。
- */
-function kratos_shuoshuo_exclude_from_home($query)
-{
-    if (is_admin() || !$query->is_main_query()) {
-        return;
-    }
-    if ($query->is_home() || $query->is_feed()) {
-        $types = $query->get('post_type');
-        if (empty($types)) {
-            $types = array('post');
-        } elseif (is_string($types)) {
-            $types = array($types);
-        }
-        $types = array_diff((array) $types, array(KRATOS_SHUOSHUO_CPT));
-        $query->set('post_type', array_values($types));
-    }
-}
-add_action('pre_get_posts', 'kratos_shuoshuo_exclude_from_home');
-
-/* ============================================================
- *  自动标题：说说 YYYY-MM-DD HH:mm:ss
- * ============================================================ */
-
-/**
- * 后台编辑器里把"添加标题"占位符换成提示语，引导用户直接写内容。
- */
-function kratos_shuoshuo_title_placeholder($placeholder, $post)
-{
-    if ($post && $post->post_type === KRATOS_SHUOSHUO_CPT) {
-        return __('（标题会自动生成，无需填写）', 'kratos');
-    }
-    return $placeholder;
-}
-add_filter('enter_title_here', 'kratos_shuoshuo_title_placeholder', 10, 2);
-
-/**
- * 保存时若标题为空 / 是默认 "Auto Draft"，自动写为 "说说 + 时间戳"。
- *
- * 必须用 wp_update_post（不能直接 update_post_meta），因为标题是 post_title 字段。
- * 这里用 remove_action / add_action 自防递归。
- */
-function kratos_shuoshuo_auto_title($post_id, $post, $update)
-{
-    if ($post->post_type !== KRATOS_SHUOSHUO_CPT) {
-        return;
-    }
-    if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) {
-        return;
-    }
-
-    $title = trim((string) $post->post_title);
-    $needs_title = ($title === '' || strcasecmp($title, 'Auto Draft') === 0);
-
-    if (!$needs_title) {
-        return;
-    }
-
-    $ts = $post->post_date ? strtotime($post->post_date) : false;
-    if (!$ts || $ts <= 0) {
-        // 新建草稿时 post_date 可能是 0000-00-00，用当前 WP 时间兜底
-        $ts = (int) current_time('timestamp');
-    }
-    $new_title = sprintf(
-        '%s %s',
-        __('说说', 'kratos'),
-        date_i18n('Y-m-d H:i:s', $ts)
-    );
-
-    remove_action('save_post_' . KRATOS_SHUOSHUO_CPT, 'kratos_shuoshuo_auto_title', 20);
-    wp_update_post(array(
-        'ID'         => $post_id,
-        'post_title' => $new_title,
-        'post_name'  => sanitize_title($new_title),
-    ));
-    add_action('save_post_' . KRATOS_SHUOSHUO_CPT, 'kratos_shuoshuo_auto_title', 20, 3);
-}
-add_action('save_post_' . KRATOS_SHUOSHUO_CPT, 'kratos_shuoshuo_auto_title', 20, 3);
 
 /* ============================================================
  *  图片网格：缩略图 + srcset + LQIP，灯箱开原图
@@ -526,10 +389,10 @@ function kratos_shuoshuo_split_content($content)
 }
 
 /* ============================================================
- *  短码 [shuoshuo_feed] —— 朋友圈样式列表
+ *  说说列表（朋友圈样式），供 page-shuoshuo.php 与插件的 [shuoshuo_feed] 使用
  * ============================================================ */
 
-function kratos_shuoshuo_feed_shortcode($atts)
+function kratos_shuoshuo_feed_render($atts = array())
 {
     $atts = shortcode_atts(array(
         'per_page' => 10,
@@ -685,7 +548,10 @@ function kratos_shuoshuo_feed_shortcode($atts)
     <?php
     return ob_get_clean();
 }
-add_shortcode('shuoshuo_feed', 'kratos_shuoshuo_feed_shortcode');
+// [shuoshuo_feed] 由配套插件注册（modules/shuoshuo.php），渲染交回这里；page-shuoshuo.php 直接调上面的函数
+add_filter('kratos_companion_shuoshuo_feed_html', function ($html, $atts) {
+    return $html !== '' ? $html : kratos_shuoshuo_feed_render($atts);
+}, 10, 2);
 
 /**
  * 说说列表 / 详情公用的内联样式 + 点赞脚本。

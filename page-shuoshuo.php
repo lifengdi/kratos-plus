@@ -4,7 +4,7 @@
  * Template Name: 说说
  *
  * 把页面正文渲染在朋友圈式说说列表之上（可作引导语 / 自定义说明）。
- * 列表本身由 [shuoshuo_feed] 短码渲染，数据来自自定义文章类型 `shuoshuo`。
+ * 列表由 kratos_shuoshuo_feed_render() 渲染，数据来自自定义文章类型 `shuoshuo`（配套插件注册）。
  *
  * 后台「说说」菜单里发布即可，标题为空时会自动生成 "说说 YYYY-MM-DD HH:mm:ss"。
  *
@@ -38,7 +38,7 @@ $kratos_ss_subtitle = trim((string) kratos_option('shuoshuo_subtitle', ''));
                         <?php the_content(); ?>
                         <?php
                         $kratos_ss_per_page = max(1, (int) kratos_option('shuoshuo_per_page', 10));
-                        echo do_shortcode('[shuoshuo_feed per_page="' . $kratos_ss_per_page . '"]');
+                        echo kratos_shuoshuo_feed_render(array('per_page' => $kratos_ss_per_page));
                         ?>
                     </div>
                 <?php endif; ?>

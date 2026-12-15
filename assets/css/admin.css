@@ -43,3 +43,55 @@
     object-fit:contain;
     vertical-align:middle;
 }
+/* 字段说明 ⓘ：由 theme-core.php 的内联脚本移进标题，悬停 / 聚焦时在下方展开（向右，避开 WP 左侧菜单） */
+.csf-title h4 .csf-help {
+    position: relative;
+    top: auto;
+    right: auto;
+    display: inline-block;
+    padding: 0 0 0 6px;
+    font-size: 13px;
+    line-height: 1;
+    color: #2271b1;
+    vertical-align: baseline;
+    outline: none;
+    cursor: default; /* CSF 默认 cursor:help，macOS 下指针会变成带问号的黑箭头 */
+}
+.csf-help .fa-question-circle::before { content: "\f05a"; } /* info-circle */
+.csf-title h4 .csf-help .csf-help-text {
+    display: none;
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 1000;
+    width: max-content;
+    max-width: 320px;
+    padding: 8px 12px;
+    border-radius: 4px;
+    background: rgba(29, 35, 39, .94);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
+    color: #f0f0f1;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.7;
+    text-align: left;
+    white-space: normal;
+    cursor: default;
+}
+.csf-title h4 .csf-help:hover .csf-help-text,
+.csf-title h4 .csf-help:focus .csf-help-text { display: block; }
+.csf-title h4 .csf-help .csf-help-text code { background: rgba(255, 255, 255, .12); color: inherit; }
+
+/* 配套插件设置里折叠的大段使用说明（kratos_companion_fold） */
+.kratos-fold {
+    border: 1px solid #dcdcde;
+    border-radius: 4px;
+    background: #f6f7f7;
+    padding: 10px 14px;
+}
+.kratos-fold > summary {
+    color: #2271b1;
+    list-style-position: inside;
+}
+.kratos-fold > summary:hover { color: #135e96; }
+.kratos-fold[open] { background: #fff; }

@@ -4,7 +4,7 @@
  * Template Name: 时间轴
  *
  * 按发布时间倒序展示所有文章，左侧年份/月份标签，右侧文章行。
- * 数据由 [timeline] 短码（inc/theme-timeline.php）组织。
+ * 数据由 [timeline] 短码（配套插件 modules/timeline.php）组织。
  *
  *   - 标题 / 副标题 通过短码参数定制：[timeline title="..." subtitle="..."]
  *   - 每页条数：per_page="20"（0 = 全部）
@@ -29,7 +29,7 @@ $kratos_cols = kratos_layout_cols(); ?>
                     update_post_caches($posts); ?>
                     <div class="content" id="lightgallery">
                         <?php the_content(); ?>
-                        <?php echo do_shortcode('[timeline]'); ?>
+                        <?php echo kratos_companion_shortcode('[timeline]'); ?>
                     </div>
                 <?php endif; ?>
             </div>

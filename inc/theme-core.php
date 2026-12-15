@@ -223,7 +223,6 @@ function theme_autoload()
         // js
         wp_enqueue_script('bootstrap-bundle', ASSET_PATH . '/assets/js/bootstrap.bundle.min.js', array(), '5.3.3', true);
         wp_enqueue_script('layer', ASSET_PATH . '/assets/js/layer.min.js', array('jquery'), '3.1.1', true);
-        wp_enqueue_script('dplayer', ASSET_PATH . '/assets/js/DPlayer.min.js', array(), THEME_VERSION, true);
         wp_enqueue_script('kratos', ASSET_PATH . '/assets/js/kratos.js', array('jquery'), THEME_VERSION, true);
         if (is_single()) {
             wp_enqueue_script('kratos-toc', ASSET_PATH . '/assets/js/toc.js', array(), THEME_VERSION, true);
@@ -271,7 +270,8 @@ function theme_autoload()
             wp_add_inline_style('kratos', $kc_css);
         }
 
-        // 评论增强脚本（赞踩交互）—— 仅在单页且开启评论时加载
+        // 评论增强脚本（赞踩交互 + 回复折叠），沿用「启用赞踩」开关。赞踩接口在配套插件里，
+        // 插件不在时按钮不输出，脚本只剩回复折叠在工作
         if (is_singular() && comments_open() && kratos_option('g_comment_reactions_enabled', true)) {
             wp_enqueue_script('kratos-comment-enhance', ASSET_PATH . '/assets/js/comment-enhance.js', array(), THEME_VERSION, true);
             wp_localize_script('kratos-comment-enhance', 'KratosCommentEnhance', array(
@@ -297,6 +297,16 @@ function kratos_admin_enqueue()
         return;
     }
     wp_enqueue_style('admin-custom-css', get_template_directory_uri() . '/assets/css/admin.css', array(), filemtime(get_template_directory() . '/assets/css/admin.css'));
+
+    // CSF 的 help 图标默认绝对定位在整行右上角，离标题很远；它的 JS 提示框又往图标左侧展开，
+    // 挪到标题旁会压到 WP 左侧菜单。这里把图标移进标题，改由 admin.css 纯 CSS 显示。
+    // CSF 在「打开分区」时才对该分区跑 csf_help() 绑悬停框（csf_reload_script 懒加载），一次性 .off() 拦不住
+    // 之后的绑定，会出现两个提示框；所以包一层 csf_help，跳过已移进标题的图标。
+    // 内联脚本跟在 csf 主脚本之后、位于页脚，字段 DOM 已在，同步移动即可，赶在 CSF 的 ready 初始化之前。
+    // 分组 / 重复器里新克隆的字段不移动，仍由 CSF 自己的提示框处理。
+    if (wp_script_is('csf', 'enqueued')) {
+        wp_add_inline_script('csf', '(function($){if(!$||!$.fn.csf_help)return;var o=$.fn.csf_help;$.fn.csf_help=function(){return o.call(this.filter(function(){return !$(this).closest(".csf-title").length;}));};$(".csf-field").each(function(){var f=$(this),h=f.children(".csf-fieldset").children(".csf-help"),t=f.children(".csf-title").children("h4");if(h.length&&t.length){h.off("mouseenter mouseleave").attr({tabindex:0,role:"note"}).appendTo(t);}});})(window.jQuery);');
+    }
 }
 
 add_action('admin_enqueue_scripts', 'kratos_admin_enqueue', 20);
@@ -527,50 +537,6 @@ function kratos_csf_sticky_offset_script()
 }
 add_action('admin_footer', 'kratos_csf_sticky_offset_script');
 
-// 前台管理员导航
-if (!kratos_option('g_adminbar', true)) {
-    add_filter('show_admin_bar', '__return_false');
-}
-
-// 禁用文章修订版本（g_post_revision）——只关 revision，不影响自动保存
-if (kratos_option('g_post_revision', true)) {
-    remove_action('post_updated', 'wp_save_post_revision');
-}
-
-/**
- * 禁用编辑器自动保存（g_post_autosave_off，默认关）。
- *
- * 自动保存和修订版本是两回事，各走各的路，所以要分别处理：
- *  - 经典编辑器：靠 wp-includes 的 autosave.js（handle `autosave`）按
- *    AUTOSAVE_INTERVAL 定时 POST wp_autosave，deregister 掉即停；
- *  - 区块编辑器：自动保存在 wp-editor 内部实现，摘不掉脚本，只能把编辑器设置里的
- *    autosaveInterval 拉大（单位秒，这里给 24 小时，等价于一次编辑会话内不会触发）。
- *
- * 「新建文章」时落的那条 auto-draft 是 WP 打开编辑页就写的，与自动保存无关，
- * 这里不动它；积攒的空草稿在「基础设置 → 性能优化 → 数据库瘦身」里清。
- */
-function kratos_disable_autosave()
-{
-    if (!kratos_option('g_post_autosave_off', false)) {
-        return;
-    }
-    wp_dequeue_script('autosave');
-    wp_deregister_script('autosave');
-}
-add_action('admin_enqueue_scripts', 'kratos_disable_autosave', 100);
-
-function kratos_disable_autosave_block_editor($settings)
-{
-    if (kratos_option('g_post_autosave_off', false)) {
-        $settings['autosaveInterval'] = DAY_IN_SECONDS;
-    }
-    return $settings;
-}
-add_filter('block_editor_settings_all', 'kratos_disable_autosave_block_editor');
-
-// 添加友情链接
-add_filter('pre_option_link_manager_enabled', '__return_true');
-
 // 禁用转义
 $qmr_work_tags = array('the_title', 'the_excerpt', 'single_post_title', 'comment_author', 'comment_text', 'link_description', 'bloginfo', 'wp_title', 'term_description', 'category_description', 'widget_title', 'widget_text');
 
@@ -581,100 +547,13 @@ foreach ($qmr_work_tags as $qmr_work_tag) {
 remove_filter('the_content', 'wptexturize');
 add_filter('run_wptexturize', '__return_false');
 
-// 禁用 Emoji（不加载 wp-emoji-release.min.js，不请求 s.w.org twemoji SVG）
-// 必须在 init/admin_init 里 remove——WP 的默认 emoji hook 在 default-filters.php 阶段才注册
-if (kratos_option('g_disable_emoji', true)) {
-    add_action('init', function () {
-        foreach ([
-            ['wp_head',                 'print_emoji_detection_script', 7],
-            ['embed_head',              'print_emoji_detection_script'],
-            ['wp_print_footer_scripts', '_print_emoji_detection_script'],  // 真正输出 <script src=wp-emoji-release.min.js> 的源头
-            ['wp_enqueue_scripts',      'wp_enqueue_emoji_styles'],        // WP 6.2+
-            ['enqueue_embed_scripts',   'wp_enqueue_emoji_styles'],
-            ['wp_print_styles',         'print_emoji_styles'],
-            ['admin_print_styles',      'print_emoji_styles'],
-        ] as $h) remove_action($h[0], $h[1], $h[2] ?? 10);
-
-        foreach ([
-            ['the_content_feed', 'wp_staticize_emoji'],
-            ['comment_text_rss', 'wp_staticize_emoji'],
-            ['wp_mail',          'wp_staticize_emoji_for_email'],
-        ] as $h) remove_filter($h[0], $h[1]);
-
-        add_filter('emoji_svg_url', '__return_false');
-        add_filter('tiny_mce_plugins', fn($p) => is_array($p) ? array_diff($p, ['wpemoji']) : []);
-        add_filter('wp_resource_hints', fn($urls, $rel) => $rel === 'dns-prefetch'
-            ? array_diff($urls, [apply_filters('emoji_svg_url', 'https://s.w.org/images/core/emoji/')])
-            : $urls, 10, 2);
-    });
-
-    add_action('admin_init', function () {
-        remove_action('admin_print_scripts',        'print_emoji_detection_script');
-        remove_action('admin_print_footer_scripts', '_print_emoji_detection_script');
-    });
-}
-
-// 禁用 Trackbacks
-add_filter('xmlrpc_methods', function ($methods) {
-    $methods['pingback.ping'] = '__return_false';
-    $methods['pingback.extensions.getPingbacks'] = '__return_false';
-    return $methods;
-});
-remove_action('do_pings', 'do_all_pings', 10);
-remove_action('publish_post', '_publish_post_hook', 5);
-
-// 优化 wp_head() 内容
-foreach (array('rss2_head', 'commentsrss2_head', 'rss_head', 'rdf_header', 'atom_head', 'comments_atom_head', 'opml_head', 'app_head') as $action) {
-    remove_action($action, 'the_generator');
-}
+// 主题的脚本全部在页脚（见 header.php），头部不打印任何脚本
 remove_action('wp_head', 'wp_print_head_scripts', 9);
-remove_action('wp_head', 'rel_canonical');
-remove_action('wp_head', 'wp_generator');
-remove_action('wp_head', 'rsd_link');
-remove_action('wp_head', 'wlwmanifest_link');
-remove_action('wp_head', 'feed_links_extra', 3);
-remove_action('wp_head', 'feed_links', 2);
-remove_action('wp_head', 'index_rel_link');
-remove_action('wp_head', 'parent_post_rel_link', 10);
-remove_action('wp_head', 'start_post_rel_link', 10);
-remove_action('wp_head', 'adjacent_posts_rel_link_wp_head', 10);
-remove_action('wp_head', 'wp_shortlink_wp_head', 10, 0);
-remove_action('wp_head', 'rest_output_link_wp_head', 10);
-remove_action('template_redirect', 'wp_shortlink_header', 11);
-remove_action('template_redirect', 'rest_output_link_header', 11);
 
 // 禁用 WordPress 拼写修正
 remove_filter('the_title', 'capital_P_dangit', 11);
 remove_filter('the_content', 'capital_P_dangit', 11);
 remove_filter('comment_text', 'capital_P_dangit', 31);
-
-// 禁用后台 Google Fonts
-add_filter('style_loader_src', function ($href) {
-    if (strpos($href, "fonts.googleapis.com") === false) {
-        return $href;
-    }
-    return false;
-});
-
-// Gravatar 加速服务
-if (kratos_option('g_replace_gravatar_url_fieldset')['g_replace_gravatar_url'] ?? true) {
-    function replace_gravatar_url($avatar)
-    {
-        $gravatar_server_list = array(
-            'geekzu' => 'sdn.geekzu.org',
-            'loli' => 'gravatar.loli.net',
-            'other' => kratos_option('g_replace_gravatar_url_fieldset')['g_custom_gravatar_server'] ?? null,
-        );
-        $gravatar_server = $gravatar_server_list[kratos_option('g_replace_gravatar_url_fieldset')['g_select_gravatar_server'] ?? 'geekzu'];
-        $avatar = str_replace(array('www.gravatar.com', '0.gravatar.com', '1.gravatar.com', '2.gravatar.com', '3.gravatar.com', 'secure.gravatar.com'), $gravatar_server, $avatar);
-        $avatar = str_replace('http://', 'https://', $avatar);
-
-        return $avatar;
-    }
-
-    add_filter('get_avatar', 'replace_gravatar_url');
-    add_filter('get_avatar_url', 'replace_gravatar_url');
-}
 
 // Kratos-plus 主题自动更新（GitHub Release 为源，可选切换到 Gitee 下载）
 //   - 版本探测仍以 GitHub Release 为准（API 稳定、限流宽松）；
@@ -758,70 +637,6 @@ add_filter('http_request_args', function ($args, $url) {
     }
     return $args;
 }, 10, 2);
-
-// 禁止生成多种尺寸图片
-if (kratos_option('g_removeimgsize', false)) {
-    function remove_default_images($sizes)
-    {
-        unset($sizes['thumbnail']);
-        unset($sizes['medium']);
-        unset($sizes['large']);
-        unset($sizes['full']);
-        unset($sizes['medium_large']);
-        unset($sizes['1536x1536']);
-        unset($sizes['2048x2048']);
-        return $sizes;
-    }
-    add_filter('intermediate_image_sizes_advanced', 'remove_default_images');
-
-    remove_image_size('1536x1536');
-    remove_image_size('2048x2048');
-}
-add_filter('big_image_size_threshold', '__return_false');
-
-// 媒体文件使用 md5 值重命名，指定文件前缀
-add_filter('wp_handle_sideload_prefilter', 'custom_upload_filter');
-add_filter('wp_handle_upload_prefilter', 'custom_upload_filter');
-
-function custom_upload_filter($file)
-{
-    $info = pathinfo($file['name']);
-
-    $ext = '.' . $info['extension'];
-
-    $prdfix = kratos_option('g_renameother_fieldset')['g_renameother_prdfix'] . '-';
-
-    $img_mimes = array('jpg', 'JPG', 'jpeg', 'JPEG', 'gif', 'GIF', 'png', 'PNG', 'bmp', 'BMP', 'webp', 'WEBP', 'svg', 'SVG');
-
-    $str = kratos_option('g_renameother_fieldset')['g_renameother_mime'];
-    $arr = explode("|", $str);
-    $arr = array_filter($arr);
-
-    foreach ($arr as $value) {
-        $compressed_mimes[] = $value;
-    }
-
-    if (kratos_option('g_renameimg', false)) {
-        foreach ($img_mimes as $img_mime) {
-            if ($info['extension'] == $img_mime) {
-                $charid = strtolower(md5($file['name']));
-                $hyphen = chr(45);
-                $uuid = substr($charid, 0, 8) . $hyphen . substr($charid, 8, 4) . $hyphen . substr($charid, 12, 4) . $hyphen . substr($charid, 16, 4) . $hyphen . substr($charid, 20, 12);
-                $file['name'] = $uuid . $ext;
-            }
-        }
-    }
-
-    if (kratos_option('g_renameother_fieldset')['g_renameother']) {
-        foreach ($compressed_mimes as $compressed_mime) {
-            if ($info['extension'] == $compressed_mime) {
-                $file['name'] = $prdfix . $file['name'];
-            }
-        }
-    }
-
-    return $file;
-}
 
 // 仅搜索文章标题
 if (kratos_option('g_search', false)) {

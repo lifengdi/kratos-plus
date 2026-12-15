@@ -162,8 +162,8 @@ $kratos_cols = kratos_layout_cols();
                         </div>
                     </div>
                 <?php endif; ?>
-                <?php if (function_exists('kratos_otd_shortcode') && kratos_option('otd_enable', true) && kratos_option('otd_after_post', false)) {
-                    echo do_shortcode('[on_this_day]');
+                <?php if (function_exists('kratos_otd_render') && kratos_option('otd_enable', true) && kratos_option('otd_after_post', false)) {
+                    echo kratos_otd_render();
                 } ?>
                 <?php if (function_exists('kratos_read_render_related')) kratos_read_render_related(); ?>
                 <?php require get_template_directory() . '/pages/page-toolbar.php'; ?>

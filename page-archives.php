@@ -4,7 +4,7 @@
  * Template Name: 文章归档
  *
  * 渲染整站统计 + 分类列表 + 标签列表，视觉与走心评论 parchment 方案一致。
- * 数据由 [archives_stats] 短码（inc/theme-archives-stats.php）统一组织。
+ * 数据由 [archives_stats] 短码（配套插件 modules/archives-stats.php）统一组织。
  *
  *   - 标题 / 副标题 通过短码参数定制：[archives_stats title="..." subtitle="..."]
  *   - 标签列表条数: tags_max="20"（0 不展示）
@@ -27,7 +27,7 @@ $kratos_cols = kratos_layout_cols(); ?>
                     update_post_caches($posts); ?>
                     <div class="content" id="lightgallery">
                         <?php the_content(); ?>
-                        <?php echo do_shortcode('[archives_stats]'); ?>
+                        <?php echo kratos_companion_shortcode('[archives_stats]'); ?>
                     </div>
                 <?php endif; ?>
             </div>
