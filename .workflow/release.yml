@@ -13,8 +13,16 @@ stages:
     nodeVersion: "18.15"
     commands:
     - set -e
-    - apt-get update -qq
-    - apt-get install -y -qq git zip curl jq >/dev/null
+    - '# 镜像自带的工具不重复安装；缺什么才装什么。Gitee Go 的 ubuntu:plugin-24 镜像默认指向'
+    - '# Ubuntu 官方源，国内机房常常连不上，apt-get update 会长时间无输出地挂住，所以换阿里云源并加超时'
+    - NEED=""
+    - for t in git zip curl jq; do command -v "$t" >/dev/null 2>&1 || NEED="$NEED $t"; done
+    - echo "missing tools:${NEED:- none}"
+    - if [ -n "$NEED" ]; then
+    - "  sed -i -E 's#https?://(archive|security|ports)\\.ubuntu\\.com#http://mirrors.aliyun.com#g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true"
+    - '  timeout 300 apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=20'
+    - '  timeout 300 apt-get install -y --no-install-recommends $NEED'
+    - fi
     - ""
     - git fetch --tags --force --quiet || true
     - ""
@@ -34,7 +42,8 @@ stages:
     - "VERSION=\"${TAG#v}\""
     - echo "tag=$TAG version=$VERSION commit=$GITEE_COMMIT"
     - ""
-    - "STYLE_VER=$(grep -E \"^Version:\" style.css | head -n1 | sed -E 's/^Version:[[:space:]]*//'\
+    - '# 版本号与打包（git archive "$TAG"）读同一棵树，不读工作区'
+    - "STYLE_VER=$(git show \"$TAG:style.css\" | grep -E \"^Version:\" | head -n1 | sed -E 's/^Version:[[:space:]]*//'\
       \ | tr -d '\\r')"
     - "if [ \"$VERSION\" != \"$STYLE_VER\" ]; then"
     - "  echo \"ERROR: style.css Version ($STYLE_VER) does not match tag (v$VERSION).\""
@@ -87,18 +96,13 @@ stages:
     - ls -lh "$ZIP_PATH"
     - ""
     - "NOTES_FILE=\".github/release-notes/${TAG}.md\""
-    - "if [ -f \"$NOTES_FILE\" ]; then"
-    - '  cp "$NOTES_FILE" release_body.md'
+    - '# 与打包一样从 tag 取：手动重跑时工作区是 main，不一定等于 tag'
+    - "if git cat-file -e \"$TAG:$NOTES_FILE\" 2>/dev/null; then"
+    - '  git show "$TAG:$NOTES_FILE" > release_body.md'
     - else
     - '  printf "## Kratos-plus %s\n\n自动发布，无手写更新说明。\n" "$TAG" > release_body.md'
     - fi
     - ""
-    - "echo \"PUBLISH_TOKEN length: ${#PUBLISH_TOKEN}\""
-    - "echo \"PUBLISH_TOKEN first4: ${PUBLISH_TOKEN:0:4}\""
-    - "echo \"PUBLISH_TOKEN last4:  ${PUBLISH_TOKEN: -4}\""
-    - echo "PUBLISH_TOKEN hex head/tail:"
-    - printf '%s' "$PUBLISH_TOKEN" | head -c 4 | xxd
-    - printf '%s' "$PUBLISH_TOKEN" | tail -c 4 | xxd
     - "# Gitee Go 变量注入时可能把值包装成 JSON 数组字符串（如 [\"xxx\"]）"
     - '# 抽取第一段十六进制/十六进制 token（Gitee 私人令牌是 32 位十六进制）'
     - RAW_TOKEN="$PUBLISH_TOKEN"
@@ -123,11 +127,6 @@ stages:
     - '  exit 1'
     - fi
     - ""
-    - "echo \"=== auth probe: /api/v5/user ===\""
-    - curl -sS "https://gitee.com/api/v5/user?access_token=$GITEE_TOKEN" | head -c
-      300
-    - echo
-    - echo "================================"
     - OWNER="lifengdi"
     - REPO="kratos-plus"
     - ""
