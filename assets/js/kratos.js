@@ -8,7 +8,7 @@
   "use strict";
 
   var KRATOS_VERSION =
-    "1.1.30";
+    "1.2.0";
 
   var navbarConfig =
     function () {
